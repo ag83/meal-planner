@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { RecipeSummary } from '../../../shared/types'
 import { recipes, settings, tags, vault } from '../lib/ipc'
 import { useIngestStore } from '../stores/useIngestStore'
 import { useRecipesStore } from '../stores/useRecipesStore'
@@ -14,7 +15,7 @@ let progress: ReturnType<typeof installApi>['progress']
 beforeEach(() => {
   ;({ api, progress } = installApi())
   document.documentElement.className = ''
-  useRecipesStore.setState({ items: [], loading: false })
+  useRecipesStore.setState({ items: [], loading: false, loaded: false })
   useSettingsStore.setState({ theme: 'system', loaded: false })
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
   useIngestStore.setState(useIngestStore.getInitialState(), true)
@@ -30,7 +31,26 @@ describe('useRecipesStore', () => {
   it('stops loading when the call fails', async () => {
     api.recipes.list.mockRejectedValue(new Error('x'))
     await useRecipesStore.getState().load()
-    expect(useRecipesStore.getState()).toMatchObject({ items: [], loading: false })
+    expect(useRecipesStore.getState()).toMatchObject({ items: [], loading: false, loaded: true })
+  })
+
+  it('shows loading only before the first load, keeping the items while refreshing', async () => {
+    api.recipes.list.mockResolvedValueOnce([aSummary()])
+    const first = useRecipesStore.getState().load()
+    expect(useRecipesStore.getState()).toMatchObject({ loading: true, loaded: false })
+    await first
+
+    let finish!: (items: RecipeSummary[]) => void
+    api.recipes.list.mockReturnValueOnce(new Promise((done) => (finish = done)))
+    const refresh = useRecipesStore.getState().load()
+    expect(useRecipesStore.getState()).toMatchObject({
+      items: [aSummary()],
+      loading: false,
+      loaded: true
+    })
+    finish([])
+    await refresh
+    expect(useRecipesStore.getState().items).toEqual([])
   })
 })
 

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { RecipeSummary } from '../../../shared/types'
 import Search from '../routes/search'
 import { useRecipesStore } from '../stores/useRecipesStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
@@ -19,7 +20,7 @@ const items = [
 
 beforeEach(() => {
   api = installApi().api
-  useRecipesStore.setState({ items: [], loading: false })
+  useRecipesStore.setState({ items: [], loading: false, loaded: false })
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
   stubLayout()
 })
@@ -86,6 +87,75 @@ describe('Search', () => {
     renderSearch()
     await screen.findByText('No recipes yet.')
     expect(api.recipes.list).not.toHaveBeenCalled()
+  })
+
+  it('waits for the first load before saying there are no recipes', async () => {
+    let finish!: (items: RecipeSummary[]) => void
+    api.recipes.list.mockReturnValue(new Promise((done) => (finish = done)))
+    renderSearch()
+
+    expect(screen.queryByText('No recipes yet.')).toBeNull()
+    await screen.findByText('Loading…')
+    expect(screen.queryByText('No recipes yet.')).toBeNull()
+
+    await act(async () => finish([]))
+    await screen.findByText('No recipes yet.')
+  })
+
+  it('keeps the grid on screen while the recipes refresh in the background', async () => {
+    api.recipes.list.mockResolvedValueOnce(items)
+    renderSearch()
+    const card = await screen.findByRole('img', { name: 'Борщ' })
+    let finish!: (items: RecipeSummary[]) => void
+    api.recipes.list.mockReturnValueOnce(new Promise((done) => (finish = done)))
+
+    act(() => void useRecipesStore.getState().load())
+
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(card.isConnected).toBe(true)
+    // Older than the rest, so the existing cards keep their rows of the virtual grid.
+    await act(async () => finish([...items, aSummary({ id: 'd', title: 'Долма', createdAt: 0 })]))
+    await screen.findByText('4 recipes')
+    expect(card.isConnected).toBe(true)
+  })
+
+  it('loads the recipes of a vault switched to while it was closed', async () => {
+    api.recipes.list.mockResolvedValueOnce(items)
+    const first = render(
+      <MemoryRouter>
+        <Search />
+      </MemoryRouter>
+    )
+    await screen.findByText('3 recipes')
+    first.unmount()
+
+    api.recipes.list.mockResolvedValueOnce([aSummary({ id: 'n', title: 'Новый', createdAt: 9 })])
+    renderSearch()
+
+    await screen.findByText('1 recipe')
+    expect(screen.getByRole('img', { name: 'Новый' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: 'Борщ' })).toBeNull()
+  })
+
+  it('refetches the tag-filtered results when the recipes change, without blanking them', async () => {
+    api.recipes.list.mockResolvedValue(items)
+    api.recipes.filterByTags.mockResolvedValue([items[0]])
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    renderSearch()
+    const card = await screen.findByRole('img', { name: 'Борщ' })
+    await waitFor(() => expect(useRecipesStore.getState().loaded).toBe(true))
+    const calls = api.recipes.filterByTags.mock.calls.length
+    let finish!: (found: RecipeSummary[]) => void
+    api.recipes.filterByTags.mockReturnValueOnce(new Promise((done) => (finish = done)))
+    const added = aSummary({ id: 'd', title: 'Долма', createdAt: 4 })
+
+    act(() => useRecipesStore.setState({ items: [...items, added] }))
+
+    expect(api.recipes.filterByTags).toHaveBeenCalledTimes(calls + 1)
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(card.isConnected).toBe(true)
+    await act(async () => finish([items[0], added]))
+    await screen.findByText('2 recipes')
   })
 
   it('lists, counts and sorts recipes', async () => {

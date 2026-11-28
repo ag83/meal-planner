@@ -16,7 +16,7 @@ let progress: ReturnType<typeof installApi>['progress']
 beforeEach(() => {
   ;({ api, progress } = installApi())
   useIngestStore.setState(useIngestStore.getInitialState(), true)
-  useRecipesStore.setState({ items: [], loading: false })
+  useRecipesStore.setState({ items: [], loading: false, loaded: false })
 })
 
 afterEach(cleanup)

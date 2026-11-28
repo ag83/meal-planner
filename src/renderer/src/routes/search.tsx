@@ -62,34 +62,48 @@ const Search = (): React.JSX.Element => {
   const store = useRecipesStore()
   const tagFilter = useTagFilterStore()
 
+  const [noVault, setNoVault] = useState(false)
+
   useEffect(() => {
     vault.getCurrent().then((v) => {
       if (v) store.load()
+      else setNoVault(true)
     })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tag-filtered results
   const [filteredItems, setFilteredItems] = useState<RecipeSummary[]>([])
   const [filterLoading, setFilterLoading] = useState(false)
+  const shownFilter = useRef('')
 
   useEffect(() => {
     if (tagFilter.selectedTags.length === 0) {
+      shownFilter.current = ''
       setFilteredItems([])
       return
     }
-    setFilterLoading(true)
+    const ids = tagFilter.selectedTags.map((t) => t.id)
+    const key = `${tagFilter.mode}:${ids.join(',')}`
+    // A refetch for the same tags, after the gallery changed, replaces the results in place.
+    if (key !== shownFilter.current) setFilterLoading(true)
+    let stale = false
     recipes
-      .filterByTags(
-        tagFilter.selectedTags.map((t) => t.id),
-        tagFilter.mode
-      )
-      .then(setFilteredItems)
-      .catch(() => setFilteredItems([]))
-      .finally(() => setFilterLoading(false))
-  }, [tagFilter.selectedTags, tagFilter.mode])
+      .filterByTags(ids, tagFilter.mode)
+      .catch(() => [])
+      .then((found) => {
+        if (stale) return
+        shownFilter.current = key
+        setFilteredItems(found)
+        setFilterLoading(false)
+      })
+    return () => {
+      stale = true
+    }
+  }, [tagFilter.selectedTags, tagFilter.mode, store.items])
 
   const baseItems = tagFilter.selectedTags.length > 0 ? filteredItems : store.items
   const isLoading = store.loading || filterLoading
+  const ready = store.loaded || noVault
 
   // Sort
   const [sort, setSort] = useState<SortKey>('newest')
@@ -213,7 +227,7 @@ const Search = (): React.JSX.Element => {
         {/* Scroll container */}
         <div ref={scrollRef} className="h-full overflow-y-auto px-5 py-4">
           {/* Empty state */}
-          {!isLoading && sortedItems.length === 0 && store.items.length === 0 && (
+          {ready && !isLoading && sortedItems.length === 0 && store.items.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <p className="text-stone-500">No recipes yet.</p>
               <Link
@@ -226,7 +240,7 @@ const Search = (): React.JSX.Element => {
           )}
 
           {/* No results for current filter */}
-          {!isLoading && sortedItems.length === 0 && store.items.length > 0 && (
+          {ready && !isLoading && sortedItems.length === 0 && store.items.length > 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <p className="text-stone-500">No recipes match the selected tags</p>
               <button
