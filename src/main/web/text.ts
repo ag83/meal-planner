@@ -5,7 +5,8 @@ const TEXT_NODE = 3
 const BLOCK_TAG =
   /^(address|article|aside|blockquote|br|caption|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)$/
 const CELL_TAG = /^t[dh]$/
-const CODE_TAG = /^(script|style)$/
+// Code, embedded documents and form controls hold text that is not part of the recipe.
+const SKIPPED_TAG = /^(script|style|noscript|template|svg|iframe|button|select)$/
 
 // HTML attribute names ignore case, but linkedom keeps them as written and React writes itemProp.
 const lowerCaseItemAttributes = (document: Document): void => {
@@ -38,7 +39,7 @@ const readText = (root: Node, keepNewlines: boolean): string => {
       text += keepNewlines ? content : content.replaceAll('\n', ' ')
     } else if (next.nodeType === ELEMENT_NODE) {
       const tag = (next as Element).localName
-      if (CODE_TAG.test(tag)) continue
+      if (SKIPPED_TAG.test(tag)) continue
       const gap = BLOCK_TAG.test(tag) ? '\n' : CELL_TAG.test(tag) ? ' ' : ''
       text += gap
       pending.push(gap)

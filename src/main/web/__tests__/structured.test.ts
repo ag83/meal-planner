@@ -55,6 +55,17 @@ describe('cleanText', () => {
     )
   })
 
+  it.each([
+    ['noscript', '<noscript>Включите JavaScript</noscript>'],
+    ['template', '<template><p>Шаблон</p></template>'],
+    ['svg', '<svg><title>Иконка</title><text>Печать</text></svg>'],
+    ['iframe', '<iframe>Видео</iframe>'],
+    ['button', '<button>Распечатать</button>'],
+    ['select', '<select><option>4 порции</option><option>6 порций</option></select>']
+  ])('drops the contents of %s', (_tag, markup) => {
+    expect(cleanText(`<p>до</p>${markup}<p>после</p>`)).toBe('до\nпосле')
+  })
+
   it('keeps the newlines of a string that also carries markup', () => {
     expect(cleanText('раз\n<b>два</b>\n<p>три\nчетыре</p>')).toBe('раз\nдва\nтри\nчетыре')
   })
