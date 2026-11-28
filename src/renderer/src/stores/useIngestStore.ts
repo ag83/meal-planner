@@ -34,11 +34,11 @@ const decoded = (text: string): string => {
 
 const labelFor = (source: string): string => {
   if (ABSOLUTE_PATH.test(source)) return source.split(/[/\\]/).pop() || source
-  const hostAndPath = source
-    .replace(/^https?:\/\//i, '')
-    .split(/[?#]/)[0]
-    .replace(/(?<!\/)\/+$/, '')
-  return decoded(hostAndPath) || source
+  // The query stays: on sites such as russianfood only ?rid= tells two recipes apart.
+  const address = source.replace(/^https?:\/\//i, '').split('#')[0]
+  const queryAt = address.includes('?') ? address.indexOf('?') : address.length
+  const hostAndPath = address.slice(0, queryAt).replace(/(?<!\/)\/+$/, '')
+  return decoded(hostAndPath + address.slice(queryAt)) || source
 }
 
 export const useIngestStore = create<IngestState>((set, get) => {

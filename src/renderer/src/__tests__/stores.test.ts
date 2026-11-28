@@ -138,7 +138,13 @@ describe('useIngestStore', () => {
     ['HTTP://example.com/recipes/ragu//', 'example.com/recipes/ragu'],
     ['https://example.com/', 'example.com'],
     ['example.com/ragu/', 'example.com/ragu'],
-    ['www.russianfood.com/r/recipe.php?rid=91134#top', 'www.russianfood.com/r/recipe.php'],
+    [
+      'www.russianfood.com/r/recipe.php?rid=91134#top',
+      'www.russianfood.com/r/recipe.php?rid=91134'
+    ],
+    ['https://x.test/r/?rid=2', 'x.test/r?rid=2'],
+    ['https://x.test/s?q=%D1%89%D0%B8&page=2', 'x.test/s?q=щи&page=2'],
+    ['https://x.test/s?q=%EA%E0', 'x.test/s?q=%EA%E0'],
     ['https://example.com/%D1%89%D0%B8', 'example.com/щи'],
     ['https://example.com/%F9%E8', 'example.com/%F9%E8'],
     ['https://', 'https://']
