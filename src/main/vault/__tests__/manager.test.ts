@@ -361,6 +361,23 @@ describe('vaultManager', () => {
     }
   )
 
+  it('keeps the current vault and its config when a database is too new', async () => {
+    const other = path.join(root, 'other')
+    await vaultManager.open(other)
+    await vaultManager.open(at())
+    closeDb()
+    const raw = new Database(at('meal-planner.db'))
+    raw.pragma('user_version = 9')
+    raw.close()
+    await vaultManager.open(other)
+
+    await expect(vaultManager.open(at())).rejects.toThrow('newer version')
+
+    expect(vaultManager.getCurrent()?.path).toBe(other)
+    expect(recipeCount()).toEqual({ n: 0 })
+    await expect(vaultManager.loadFromConfig()).resolves.toMatchObject({ path: other })
+  })
+
   it('surfaces a corrupt vault.json', async () => {
     await fs.writeFile(path.join(root, 'vault.json'), '{nope')
     await expect(vaultManager.open(root)).rejects.toThrow()
@@ -380,6 +397,21 @@ describe('db connection', () => {
   it('throws before initialization', () => {
     closeDb()
     expect(() => getDb()).toThrow('not initialized')
+  })
+
+  it('keeps the open database when another one cannot be migrated', async () => {
+    const newer = path.join(root, 'newer')
+    await fs.mkdir(newer)
+    const raw = new Database(path.join(newer, 'meal-planner.db'))
+    raw.pragma('user_version = 9')
+    raw.close()
+    const first = initDb(root)
+
+    expect(() => initDb(newer)).toThrow('newer version')
+
+    expect(getDb()).toBe(first)
+    expect(first.open).toBe(true)
+    expect(initDb(root)).toBe(first)
   })
 
   it('reuses the handle for one path and reopens for another', async () => {

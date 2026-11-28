@@ -94,11 +94,12 @@ class VaultManager {
       vaultJson = await this.recreateLegacyVault(vaultPath, vaultJson)
     }
 
-    await this.persistConfig(vaultPath)
-
     const db = initDb(vaultPath)
     await seedFromFile(db)
     await reconcile(db, vaultPath)
+
+    // Only a vault that opened is remembered, so a refused one cannot break the next start.
+    await this.persistConfig(vaultPath)
 
     this.current = {
       path: vaultPath,

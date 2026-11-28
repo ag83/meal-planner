@@ -65,6 +65,16 @@ describe('runMigrations', () => {
   it('is idempotent — running twice does not throw', () => {
     expect(() => runMigrations(db)).not.toThrow()
   })
+
+  it('refuses a database from a newer schema instead of running against it', () => {
+    const newer = new Database(':memory:')
+    newer.pragma('user_version = 9')
+
+    expect(() => runMigrations(newer)).toThrow(
+      'This database was created by a newer version of Meal Planner (database version 9).'
+    )
+    newer.close()
+  })
 })
 
 describe('recipes table', () => {

@@ -13,11 +13,18 @@ export const getDb = (): Database.Database => {
 
 export const initDb = (vaultPath: string): Database.Database => {
   if (db && currentVaultPath === vaultPath) return db
+  const next = new Database(path.join(vaultPath, 'meal-planner.db'))
+  try {
+    next.pragma('journal_mode = WAL')
+    next.pragma('foreign_keys = ON')
+    runMigrations(next)
+  } catch (err) {
+    // The vault that is open now keeps working when the new one is refused.
+    next.close()
+    throw err
+  }
   db?.close()
-  db = new Database(path.join(vaultPath, 'meal-planner.db'))
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-  runMigrations(db)
+  db = next
   currentVaultPath = vaultPath
   return db
 }

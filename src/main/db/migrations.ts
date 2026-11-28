@@ -73,6 +73,11 @@ const MIGRATIONS: Migration[] = [
 
 export const runMigrations = (db: Database.Database): void => {
   const version = db.pragma('user_version', { simple: true }) as number
+  if (version > MIGRATIONS.length) {
+    throw new Error(
+      `This database was created by a newer version of Meal Planner (database version ${version}). Please update the app.`
+    )
+  }
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.transaction(() => {
       MIGRATIONS[i](db)
