@@ -4,7 +4,9 @@ import path from 'path'
 import sharp from 'sharp'
 
 import type { IngestProgress, IngestStatus } from '../../shared/types'
+import { isUniqueViolation } from '../db/errors'
 import type { ProgressCallback } from '../ingest/pipeline'
+import { removeFiles } from '../services/files'
 import { generateId } from '../services/id'
 import { type ImageMeta, makeThumbnail } from '../services/thumbnailer'
 import { applyMachineTags, machineTagText } from '../tags/apply'
@@ -47,19 +49,6 @@ const findBySourceUrl = (db: Database.Database, ...urls: string[]): string | und
     if (row) return row.id
   }
   return undefined
-}
-
-const isUniqueViolation = (error: unknown): boolean =>
-  (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
-
-const removeFiles = async (files: string[]): Promise<void> => {
-  await Promise.all(
-    files.map((file) =>
-      fs
-        .rm(file, { force: true })
-        .catch((error) => console.warn(`[web] Could not remove ${file}:`, error))
-    )
-  )
 }
 
 // Each path is added to `written` before its file is, so the caller can remove a partial result.
