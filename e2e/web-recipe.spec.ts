@@ -85,6 +85,13 @@ const addByUrl = async (page: Page, url: string): Promise<void> => {
 const progressRow = (page: Page, url: string) =>
   page.getByRole('listitem').filter({ has: page.getByTitle(url, { exact: true }) })
 
+// One add covers fetching, extraction, the image download and the thumbnail, more than the default
+// timeout allows for on a machine still busy from the build.
+const expectOutcome = (page: Page, url: string, outcome: 'Done' | 'Duplicate'): Promise<void> =>
+  expect(progressRow(page, url).getByText(outcome, { exact: true })).toBeVisible({
+    timeout: 30_000
+  })
+
 // The real call would open the user's browser, so the stub is confirmed in place before any click.
 const captureExternalLinks = async ({ app }: Session): Promise<() => Promise<string[]>> => {
   await app.evaluate(({ shell }) => {
@@ -103,11 +110,12 @@ test('adds a recipe from a url, shows it, finds it by tag and refuses it twice',
   test.setTimeout(120_000)
   const recipeUrl = `${origin}/recipe`
   const page = await test.step('choose a vault folder on first run', () => openNewVault(session))
+  const porkPill = page.getByRole('button', { name: 'Remove Свинина', exact: true })
   let recipeScreen = ''
 
   await test.step('add the recipe by its address', async () => {
     await addByUrl(page, recipeUrl)
-    await expect(progressRow(page, recipeUrl).getByText('Done', { exact: true })).toBeVisible()
+    await expectOutcome(page, recipeUrl, 'Done')
     expect(requested).toEqual(['/recipe', '/dish.png'])
   })
 
@@ -131,6 +139,8 @@ test('adds a recipe from a url, shows it, finds it by tag and refuses it twice',
   await test.step('find it by tag', async () => {
     await tab(page, 'Search').click()
     await filterByPork(page)
+    // The vault holds one recipe, so the count alone would pass with nothing selected.
+    await expect(porkPill).toBeVisible()
     await expect(page.getByText('1 recipe', { exact: true })).toBeVisible()
     await expect(recipeCards(page)).toHaveCount(1)
     await expectLoadedImage(recipeCards(page).locator('img'))
@@ -138,14 +148,14 @@ test('adds a recipe from a url, shows it, finds it by tag and refuses it twice',
 
   await test.step('add the same address again', async () => {
     await addByUrl(page, recipeUrl)
-    await expect(progressRow(page, recipeUrl).getByText('Duplicate', { exact: true })).toBeVisible()
+    await expectOutcome(page, recipeUrl, 'Duplicate')
   })
 
   await test.step('add an address that redirects to it', async () => {
     const oldUrl = `${origin}/old-recipe`
     requested = []
     await addByUrl(page, oldUrl)
-    await expect(progressRow(page, oldUrl).getByText('Duplicate', { exact: true })).toBeVisible()
+    await expectOutcome(page, oldUrl, 'Duplicate')
     expect(requested).toEqual(['/old-recipe', '/recipe'])
     await progressRow(page, oldUrl).getByRole('link', { name: 'Open', exact: true }).click()
     await expect(page).toHaveURL(recipeScreen)
@@ -154,6 +164,7 @@ test('adds a recipe from a url, shows it, finds it by tag and refuses it twice',
   await test.step('still hold a single recipe', async () => {
     await tab(page, 'Search').click()
     await page.getByRole('button', { name: 'Clear all', exact: true }).click()
+    await expect(porkPill).toHaveCount(0)
     await expect(page.getByText('1 recipe', { exact: true })).toBeVisible()
     await expect(recipeCards(page)).toHaveCount(1)
   })

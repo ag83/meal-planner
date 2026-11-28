@@ -40,7 +40,10 @@ test('creates a vault, adds recipes and finds one by tag', async () => {
     await tab(page, 'Search').click()
     await expect(page.getByText('2 recipes', { exact: true })).toBeVisible()
     await expect(cards).toHaveCount(2)
-    for (const thumb of await cards.locator('img').all()) {
+    // Counted first: all() does not wait, and a card without a thumbnail has no img to loop over.
+    const thumbs = cards.locator('img')
+    await expect(thumbs).toHaveCount(2)
+    for (const thumb of await thumbs.all()) {
       await expectLoadedImage(thumb)
     }
   })
