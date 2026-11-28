@@ -1,3 +1,4 @@
 resources/eslav-dict.txt text eol=lf
 resources/models/*.onnx binary
 resources/models/*.onnx filter=lfs diff=lfs merge=lfs -text
+src/main/web/__tests__/fixtures/*.html -text
