@@ -67,14 +67,40 @@ const isTooComplex = (doc: Document): boolean => {
   return false
 }
 
-const readArticle = (html: string): Element | null => {
-  // A parse of its own because Readability rewrites the document it reads.
+// HTML lets a page leave out <html> and <body>. linkedom does not add them, and Readability fails on
+// content that has no <body> around it.
+const parseUnderHtml = (html: string): Document => {
   const doc = parseDocument(html)
-  if (!doc.documentElement) return null
-  // Russian sites fence sidebars and related recipes off from Yandex with <noindex>.
-  for (const fenced of Array.from(doc.querySelectorAll('noindex'))) fenced.remove()
-  if (isTooComplex(doc)) return null
-  return new Readability<Element>(doc, READABILITY_OPTIONS).parse()?.content ?? null
+  return doc.documentElement?.localName === 'html' ? doc : parseDocument(`<html>${html}</html>`)
+}
+
+const gatherIntoBody = (doc: Document): void => {
+  const root = doc.documentElement
+  const body =
+    Array.from(root.children).find((child) => child.localName === 'body') ??
+    root.appendChild(doc.createElement('body'))
+  // Nodes met before the body go to its start, later ones to its end.
+  let before = body.firstChild
+  for (const node of Array.from(root.childNodes)) {
+    if (node === body) before = null
+    else if ((node as Element).localName !== 'head') body.insertBefore(node, before)
+  }
+}
+
+const readArticle = (html: string): Element | null => {
+  // A failure here must not cost a structured recipe that only lacks an image.
+  try {
+    // A parse of its own because Readability rewrites the document it reads.
+    const doc = parseUnderHtml(html)
+    // Russian sites fence sidebars and related recipes off from Yandex with <noindex>.
+    for (const fenced of Array.from(doc.querySelectorAll('noindex'))) fenced.remove()
+    if (isTooComplex(doc)) return null
+    gatherIntoBody(doc)
+    return new Readability<Element>(doc, READABILITY_OPTIONS).parse()?.content ?? null
+  } catch (error) {
+    console.warn('[web] Readability failed:', error)
+    return null
+  }
 }
 
 const attribute = (doc: Document, selector: string, name: string): Address =>

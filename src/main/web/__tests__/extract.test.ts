@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { Readability } from '@mozilla/readability'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type ExtractedRecipe, extractRecipe } from '../extract'
 import { loadFixture } from './fixtures'
@@ -203,6 +204,91 @@ describe('recipe body', () => {
     ['only blank elements', html('<div> <p>&nbsp;</p> </div>')]
   ])('throws on a page with %s', (_case, page) => {
     expect(() => extractRecipe(page, PAGE_URL)).toThrow('No recipe text found on this page')
+  })
+})
+
+describe('pages that omit optional tags', () => {
+  const body = `<div><p><img src="/dish.jpg"></p>${paragraphs}</div>`
+  const head = '<head><title>Борщ</title></head>'
+  const article = Array(8).fill(SENTENCE).join('\n')
+
+  const shapes = [
+    ['no <body>', `<!doctype html><html>${head}${body}</html>`],
+    ['neither <head> nor <body>', `<!doctype html><html><title>Борщ</title>${body}</html>`],
+    ['no <html>', `<!doctype html>${head}<body>${body}</body>`],
+    ['none of <html>, <head> and <body>', `<!doctype html><title>Борщ</title>${body}`],
+    ['nothing around the content', `<title>Борщ</title>${body}`],
+    ['an element between </head> and <body>', `<html>${head}<div></div><body>${body}</body>`],
+    ['content before its <body>', `<html>${head}${body}<body></body></html>`],
+    ['an element before <html>', `<script></script><html>${head}<body>${body}</body></html>`]
+  ]
+
+  it.each(shapes)('reads an unstructured page with %s', (_shape, page) => {
+    expect(extractRecipe(page, PAGE_URL)).toMatchObject({
+      title: 'Борщ',
+      text: article,
+      imageUrl: 'https://x.test/dish.jpg'
+    })
+  })
+
+  it.each(shapes)(
+    'reads a structured recipe without an image on a page with %s',
+    (_shape, page) => {
+      const recipe = ldRecipe({ recipeIngredient: ['Свёкла'] })
+
+      expect(extractRecipe(`${page}${recipe}`, PAGE_URL)).toMatchObject({
+        text: 'Ингредиенты\n• Свёкла',
+        imageUrl: 'https://x.test/dish.jpg'
+      })
+    }
+  )
+
+  it('keeps the order of content found on both sides of <body>', () => {
+    const part = (name: string): string => `<div><p>${name}. ${SENTENCE}</p></div>`.repeat(3)
+    const page = `<html>${head}${part('Раз')}<body>${part('Два')}</body>${part('Три')}</html>`
+
+    const { text } = extractRecipe(page, PAGE_URL)
+
+    const expected = ['Раз', 'Два', 'Три'].flatMap((name) => Array(3).fill(`${name}. ${SENTENCE}`))
+    expect(text).toBe(expected.join('\n'))
+  })
+
+  it.each([
+    ['<body>', /<\/?body[^>]*>/gi],
+    ['<html>, <head> and <body>', /<\/?(html|head|body)(\s[^>]*)?>/gi]
+  ])('reads russianfood the same without its %s tags', (_tags, pattern) => {
+    const stripped = loadFixture('russianfood').replace(pattern, '')
+
+    expect(stripped).not.toMatch(pattern)
+    expect(extractRecipe(stripped, PAGE_URLS.russianfood)).toEqual(fromFixture('russianfood'))
+  })
+})
+
+describe('a readability failure', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const breakReadability = (): ReturnType<typeof vi.spyOn> => {
+    vi.spyOn(Readability.prototype, 'parse').mockImplementation(() => {
+      throw new TypeError('broken')
+    })
+    return vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  }
+
+  it('does not lose a structured recipe that needed it only for an image', () => {
+    const warn = breakReadability()
+
+    const result = fromPage(`${ldRecipe({ recipeIngredient: ['Свёкла'] })}${paragraphs}`)
+
+    expect(result).toMatchObject({ text: 'Ингредиенты\n• Свёкла', imageUrl: null })
+    expect(warn).toHaveBeenCalledWith('[web] Readability failed:', expect.any(TypeError))
+  })
+
+  it('reports an unstructured page as having no recipe text', () => {
+    breakReadability()
+
+    expect(() => fromPage(paragraphs)).toThrow('No recipe text found on this page')
   })
 })
 
