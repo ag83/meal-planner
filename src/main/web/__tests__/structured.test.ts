@@ -243,6 +243,27 @@ describe('fromJsonLd shapes', () => {
     expect(fromJsonLd(doc)?.steps).toEqual(['Раз.', 'Два.', 'Три.'])
   })
 
+  it('finds a recipe that is the mainEntity of a page', () => {
+    const doc = jsonLd({
+      '@type': 'WebPage',
+      mainEntity: { '@type': 'ItemPage', mainEntity: [{ '@type': 'Person' }, recipe()] }
+    })
+
+    expect(fromJsonLd(doc)?.name).toBe('Борщ')
+  })
+
+  it('reads JSON-LD whose strings hold raw line breaks and tabs', () => {
+    // The escapes are TypeScript's: the JSON source itself holds a raw tab and newline.
+    const raw =
+      '{"@type": "Recipe", "name": "Борщ\tукраинский", "recipeIngredient": ["Свёкла\n2 шт"]}'
+    const doc = page(ldScript(raw))
+
+    expect(fromJsonLd(doc)).toMatchObject({
+      name: 'Борщ украинский',
+      ingredients: ['Свёкла 2 шт']
+    })
+  })
+
   it('skips a malformed script and reads a later one', () => {
     const doc = page(ldScript('{"@type": "Recipe",') + ldScript(JSON.stringify(recipe())))
 
@@ -361,6 +382,20 @@ describe('fromMicrodata shapes', () => {
     `)
 
     expect(fromMicrodata(doc)?.image).toBe('/first.jpg')
+  })
+
+  it.each([
+    ['a url meta', '<meta itemprop="url" content="/object.jpg">'],
+    ['a contentUrl link', '<link itemprop="contentUrl" href="/object.jpg">'],
+    ['a url image', '<img itemprop="url contentUrl" src="/object.jpg">']
+  ])('reads the address of an ImageObject scope from %s', (_shape, inner) => {
+    const doc = microdata(`
+      <div itemprop="image" itemscope itemtype="https://schema.org/ImageObject">
+        <meta itemprop="width" content="800">${inner}
+      </div>
+    `)
+
+    expect(fromMicrodata(doc)?.image).toBe('/object.jpg')
   })
 
   it('falls back to the legacy ingredients property', () => {

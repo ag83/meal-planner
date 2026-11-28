@@ -32,13 +32,18 @@ const stepString = (value: unknown): string => withoutStepLabels(stringLines(val
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const parseJson = (source: string): unknown => {
+const tryParse = (source: string): unknown => {
   try {
     return JSON.parse(source)
   } catch {
-    return null
+    return undefined
   }
 }
+
+// Sites paste recipe text into JSON-LD with raw line breaks and tabs, which JSON forbids inside
+// strings. Outside strings a space is as good as any other whitespace, so all of them are replaced.
+const parseJson = (source: string): unknown =>
+  tryParse(source) ?? tryParse(source.replace(/[\u0000-\u001f]/g, ' ')) ?? null
 
 const findRecipe = (json: unknown): JsonObject | null => {
   if (Array.isArray(json)) {
@@ -49,7 +54,8 @@ const findRecipe = (json: unknown): JsonObject | null => {
     return null
   }
   if (!isObject(json)) return null
-  return [json['@type']].flat().includes('Recipe') ? json : findRecipe(json['@graph'])
+  if ([json['@type']].flat().includes('Recipe')) return json
+  return findRecipe(json['@graph']) ?? findRecipe(json.mainEntity)
 }
 
 const jsonImage = (value: unknown): string | null => {
@@ -121,8 +127,16 @@ const propertyLines = (element: Element): string[] => {
 
 const propertyLine = (element: Element): string => propertyLines(element).join(' ')
 
-const imageAddress = (element: Element): string | undefined =>
+const attributeAddress = (element: Element): string | undefined =>
   IMAGE_ATTRIBUTES.map((name) => element.getAttribute(name)?.trim()).find(Boolean)
+
+// An ImageObject scope carries its address in a url or contentUrl property of its own.
+const imageAddress = (element: Element): string | undefined => {
+  if (!element.hasAttribute('itemscope')) return attributeAddress(element)
+  return Array.from(element.querySelectorAll('[itemprop~="url"], [itemprop~="contentUrl"]'))
+    .map(attributeAddress)
+    .find(Boolean)
+}
 
 const instructionLines = (element: Element): string[] => withoutStepLabels(propertyLines(element))
 
