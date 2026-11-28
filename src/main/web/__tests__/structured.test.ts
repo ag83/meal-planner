@@ -76,6 +76,31 @@ describe('cleanText', () => {
   })
 })
 
+describe('parseDocument', () => {
+  it.each([
+    'itemprop="first" itemProp="second"',
+    'itemProp="first" itemprop="second"',
+    'ITEMPROP="first" itemProp="second"'
+  ])('keeps the first of two casings of an attribute: %s', (attributes) => {
+    const doc = page(`<span ${attributes}></span>`)
+
+    expect(doc.querySelector('span')?.getAttribute('itemprop')).toBe('first')
+    expect(doc.querySelector('[itemprop~="first"]')).not.toBeNull()
+    expect(doc.querySelector('[itemprop~="second"]')).toBeNull()
+  })
+
+  it('handles very many attributes on one element quickly', () => {
+    const attributes = Array.from({ length: 60_000 }, (_, index) => `itemData${index}`).join(' ')
+    const started = performance.now()
+
+    const doc = page(`<span ${attributes}></span>`)
+
+    // Far above the linear cost (well under a second), far below the quadratic one (over ten).
+    expect(performance.now() - started).toBeLessThan(5000)
+    expect(doc.querySelector('span')?.hasAttribute('itemdata59999')).toBe(true)
+  }, 60_000)
+})
+
 describe('fromJsonLd on saved pages', () => {
   it('reads the full recipe from gastronom', () => {
     const result = fromJsonLd(fixture('gastronom'))

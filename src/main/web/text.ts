@@ -10,11 +10,11 @@ const CODE_TAG = /^(script|style)$/
 // HTML attribute names ignore case, but linkedom keeps them as written and React writes itemProp.
 const lowerCaseItemAttributes = (document: Document): void => {
   for (const element of Array.from(document.querySelectorAll('*'))) {
-    for (const { name, value } of Array.from(element.attributes)) {
-      const lower = name.toLowerCase()
-      if (name === lower || !lower.startsWith('item')) continue
-      element.removeAttribute(name)
-      element.setAttribute(lower, value)
+    for (const attribute of Array.from(element.attributes)) {
+      const lower = attribute.name.toLowerCase()
+      // Renamed in place because removing and re-adding walks the element's attribute list, which
+      // is quadratic. Lookups then find the first of two casings, the one browsers keep.
+      if (lower.startsWith('item')) (attribute as { name: string }).name = lower
     }
   }
 }
