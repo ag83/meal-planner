@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 import type { Settings, TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
 import { tags, vault } from '../lib/ipc'
@@ -363,7 +362,6 @@ const AddTagForm = ({
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 const SettingsScreen = (): React.JSX.Element => {
-  const navigate = useNavigate()
   const store = useSettingsStore()
 
   const [vaultPath, setVaultPath] = useState<string | null>(null)
@@ -430,179 +428,164 @@ const SettingsScreen = (): React.JSX.Element => {
   )
 
   return (
-    <div className="flex h-screen flex-col bg-stone-50">
-      {/* Header */}
-      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-stone-200 bg-white px-5">
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-800"
-        >
-          ← Back
-        </button>
-        <h1 className="text-sm font-semibold text-stone-800">Settings</h1>
-        <div className="w-16" />
-      </header>
-
-      {/* Body */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-2xl space-y-8 p-6">
-          {/* ── Vault ── */}
-          <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Vault
-            </h2>
-            <div className="rounded-xl border border-stone-200 bg-white p-4">
-              {vaultPath ? (
-                <p className="mb-3 break-all font-mono text-xs text-stone-600">{vaultPath}</p>
-              ) : (
-                <p className="mb-3 text-sm text-stone-400">No vault loaded</p>
-              )}
-              <div className="flex gap-2">
-                <button
-                  onClick={() => vault.openFolder()}
-                  className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
-                >
-                  Open folder
-                </button>
-                <button
-                  onClick={async () => {
-                    const info = await vault.pick()
-                    if (info) {
-                      setVaultPath(info.path)
-                      setTagsLoading(true)
-                      const refreshed = await tags.list()
-                      setTagList(refreshed)
-                      setTagsLoading(false)
-                    }
-                  }}
-                  className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
-                >
-                  Switch vault…
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* ── Preferences ── */}
-          <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Preferences
-            </h2>
-            <div className="rounded-xl border border-stone-200 bg-white divide-y divide-stone-100">
-              <div className="flex items-center justify-between px-4 py-3">
-                <label className="text-sm text-stone-700">Theme</label>
-                <select
-                  value={store.theme}
-                  onChange={(e) => handleThemeChange(e.target.value as Settings['theme'])}
-                  className="rounded-lg border border-stone-200 px-2 py-1 text-sm focus:outline-none"
-                >
-                  <option value="system">System default</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </div>
-            </div>
-          </section>
-
-          {/* ── Maintenance ── */}
-          <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Maintenance
-            </h2>
-            <div className="rounded-xl border border-stone-200 bg-white p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-stone-700">Re-tag all recipes</p>
-                  <p className="mt-0.5 text-xs text-stone-400">
-                    Re-runs the tag matcher over stored OCR text using the current library. No
-                    re-OCR.
-                  </p>
-                  {retagResult !== null && (
-                    <p className="mt-1 text-xs text-emerald-600">
-                      Done — {retagResult} recipe{retagResult !== 1 ? 's' : ''} updated.
-                    </p>
-                  )}
-                </div>
-                <button
-                  onClick={handleRetagAll}
-                  disabled={retagging}
-                  className="ml-4 flex-shrink-0 rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-200 disabled:opacity-50"
-                >
-                  {retagging ? 'Running…' : 'Re-tag all'}
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* ── Tag library ── */}
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-400">
-                Tag library
-                {!tagsLoading && (
-                  <span className="ml-2 font-normal normal-case text-stone-400">
-                    ({tagList.length} tags)
-                  </span>
-                )}
-              </h2>
-              {/* Kind filter */}
-              <div className="flex gap-1">
-                {(['all', ...KIND_ORDER] as const).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setKindFilter(k)}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${
-                      kindFilter === k
-                        ? 'bg-stone-800 text-white'
-                        : 'text-stone-500 hover:bg-stone-100'
-                    }`}
-                  >
-                    {k === 'all' ? 'All' : KIND_LABEL[k]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {tagsLoading ? (
-              <div className="flex h-24 items-center justify-center text-sm text-stone-400">
-                Loading…
-              </div>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-2xl space-y-8 p-6">
+        {/* ── Vault ── */}
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
+            Vault
+          </h2>
+          <div className="rounded-xl border border-stone-200 bg-white p-4">
+            {vaultPath ? (
+              <p className="mb-3 break-all font-mono text-xs text-stone-600">{vaultPath}</p>
             ) : (
-              <div className="space-y-4">
-                {KIND_ORDER.map((k) => {
-                  if (kindFilter !== 'all' && kindFilter !== k) return null
-                  const group = groupedTags[k]
-                  if (group.length === 0) return null
-                  return (
-                    <div
-                      key={k}
-                      className="rounded-xl border border-stone-200 bg-white overflow-hidden"
-                    >
-                      <div className="border-b border-stone-100 bg-stone-50 px-3 py-1.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${KIND_BADGE[k]}`}
-                        >
-                          {KIND_LABEL[k]}
-                        </span>
-                        <span className="ml-2 text-xs text-stone-400">{group.length}</span>
-                      </div>
-                      {group.map((tag) => (
-                        <TagRow
-                          key={tag.id}
-                          tag={tag}
-                          onUpdated={handleTagUpdated}
-                          onDeleted={handleTagDeleted}
-                        />
-                      ))}
-                    </div>
-                  )
-                })}
-
-                <AddTagForm onCreated={handleTagCreated} />
-              </div>
+              <p className="mb-3 text-sm text-stone-400">No vault loaded</p>
             )}
-          </section>
-        </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => vault.openFolder()}
+                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
+              >
+                Open folder
+              </button>
+              <button
+                onClick={async () => {
+                  const info = await vault.pick()
+                  if (info) {
+                    setVaultPath(info.path)
+                    setTagsLoading(true)
+                    const refreshed = await tags.list()
+                    setTagList(refreshed)
+                    setTagsLoading(false)
+                  }
+                }}
+                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
+              >
+                Switch vault…
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Preferences ── */}
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
+            Preferences
+          </h2>
+          <div className="rounded-xl border border-stone-200 bg-white divide-y divide-stone-100">
+            <div className="flex items-center justify-between px-4 py-3">
+              <label className="text-sm text-stone-700">Theme</label>
+              <select
+                value={store.theme}
+                onChange={(e) => handleThemeChange(e.target.value as Settings['theme'])}
+                className="rounded-lg border border-stone-200 px-2 py-1 text-sm focus:outline-none"
+              >
+                <option value="system">System default</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Maintenance ── */}
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
+            Maintenance
+          </h2>
+          <div className="rounded-xl border border-stone-200 bg-white p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-stone-700">Re-tag all recipes</p>
+                <p className="mt-0.5 text-xs text-stone-400">
+                  Re-runs the tag matcher over stored recipe text using the current library. No
+                  re-OCR.
+                </p>
+                {retagResult !== null && (
+                  <p className="mt-1 text-xs text-emerald-600">
+                    Done — {retagResult} recipe{retagResult !== 1 ? 's' : ''} updated.
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={handleRetagAll}
+                disabled={retagging}
+                className="ml-4 flex-shrink-0 rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+              >
+                {retagging ? 'Running…' : 'Re-tag all'}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Tag library ── */}
+        <section>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+              Tag library
+              {!tagsLoading && (
+                <span className="ml-2 font-normal normal-case text-stone-400">
+                  ({tagList.length} tags)
+                </span>
+              )}
+            </h2>
+            {/* Kind filter */}
+            <div className="flex gap-1">
+              {(['all', ...KIND_ORDER] as const).map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setKindFilter(k)}
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                    kindFilter === k
+                      ? 'bg-stone-800 text-white'
+                      : 'text-stone-500 hover:bg-stone-100'
+                  }`}
+                >
+                  {k === 'all' ? 'All' : KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {tagsLoading ? (
+            <div className="flex h-24 items-center justify-center text-sm text-stone-400">
+              Loading…
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {KIND_ORDER.map((k) => {
+                if (kindFilter !== 'all' && kindFilter !== k) return null
+                const group = groupedTags[k]
+                if (group.length === 0) return null
+                return (
+                  <div
+                    key={k}
+                    className="rounded-xl border border-stone-200 bg-white overflow-hidden"
+                  >
+                    <div className="border-b border-stone-100 bg-stone-50 px-3 py-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${KIND_BADGE[k]}`}
+                      >
+                        {KIND_LABEL[k]}
+                      </span>
+                      <span className="ml-2 text-xs text-stone-400">{group.length}</span>
+                    </div>
+                    {group.map((tag) => (
+                      <TagRow
+                        key={tag.id}
+                        tag={tag}
+                        onUpdated={handleTagUpdated}
+                        onDeleted={handleTagDeleted}
+                      />
+                    ))}
+                  </div>
+                )
+              })}
+
+              <AddTagForm onCreated={handleTagCreated} />
+            </div>
+          )}
+        </section>
       </div>
     </div>
   )

@@ -14,7 +14,7 @@ import { extractTags } from '../tags/matcher'
 export type { IngestProgress }
 export type ProgressCallback = (p: IngestProgress) => void
 
-const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
+export const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
 
 export const ingestFile = async (
   db: Database.Database,

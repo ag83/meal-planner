@@ -17,10 +17,11 @@ afterEach(cleanup)
 
 const renderDetail = (): void => {
   render(
-    <MemoryRouter initialEntries={['/gallery', '/recipe/r1']} initialIndex={1}>
+    <MemoryRouter initialEntries={['/add', '/recipe/r1']} initialIndex={1}>
       <Routes>
         <Route path="/recipe/:id" element={<Detail />} />
-        <Route path="/gallery" element={<p>gallery page</p>} />
+        <Route path="/search" element={<p>search page</p>} />
+        <Route path="/add" element={<p>add page</p>} />
       </Routes>
     </MemoryRouter>
   )
@@ -63,12 +64,12 @@ describe('Detail', () => {
     expect(screen.queryByText('свекла')).toBeNull()
   })
 
-  it('says so when the recipe is missing and returns to the gallery', async () => {
+  it('says so when the recipe is missing and returns to search', async () => {
     api.recipes.get.mockResolvedValue(null)
     renderDetail()
     await screen.findByText('Recipe not found.')
     await click('Back to gallery')
-    expect(screen.getByText('gallery page')).toBeTruthy()
+    expect(screen.getByText('search page')).toBeTruthy()
   })
 
   it('removes and adds tags', async () => {
@@ -103,12 +104,12 @@ describe('Detail', () => {
     await click('Delete')
     await userEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1])
     expect(api.recipes.delete).toHaveBeenCalledWith('r1')
-    expect(await screen.findByText('gallery page')).toBeTruthy()
+    expect(await screen.findByText('search page')).toBeTruthy()
   })
 
-  it('navigates back', async () => {
+  it('goes back to search, even when opened from another tab', async () => {
     await loaded()
     await click('← Back')
-    expect(screen.getByText('gallery page')).toBeTruthy()
+    expect(screen.getByText('search page')).toBeTruthy()
   })
 })

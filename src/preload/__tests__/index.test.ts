@@ -33,6 +33,7 @@ describe('preload', () => {
       ['recipes', 'setTag', ['a', 1, true], 'recipes:setTag'],
       ['recipes', 'delete', ['a'], 'recipes:delete'],
       ['recipes', 'pickFiles', [], 'recipes:pickFiles'],
+      ['recipes', 'pickFolder', [], 'recipes:pickFolder'],
       ['recipes', 'ingest', [['p']], 'recipes:ingest'],
       ['recipes', 'addFromUrl', ['https://x.test/r'], 'recipes:addFromUrl'],
       ['recipes', 'openSource', ['a'], 'recipes:openSource'],

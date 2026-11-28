@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { IngestProgress, RecipeFull, RecipeSummary } from '../../../shared/types'
 import {
   electronModule,
+  fakeWindow,
   handlers,
   invoke,
   makeTempDir,
@@ -314,6 +315,39 @@ describe('recipe handlers', () => {
     await expect(invoke('recipes:pickFiles')).resolves.toEqual(['a.jpg'])
     electronModule.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
     await expect(invoke('recipes:pickFiles')).resolves.toEqual([])
+  })
+
+  it('returns every image under a picked folder, sorted', async () => {
+    const folder = path.join(root, 'photos')
+    const nested = path.join(folder, 'soups', 'old')
+    await fs.mkdir(nested, { recursive: true })
+    const images = [
+      path.join(folder, 'z.PNG'),
+      path.join(folder, 'a.jpg'),
+      path.join(folder, 'soups', 'b.jpeg'),
+      path.join(nested, 'c.webp')
+    ]
+    const others = [
+      path.join(folder, 'notes.txt'),
+      path.join(folder, 'jpg'),
+      path.join(nested, 'c.webp.bak')
+    ]
+    await Promise.all([...images, ...others].map((file) => fs.writeFile(file, 'x')))
+    electronModule.dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [folder]
+    })
+
+    await expect(invoke('recipes:pickFolder')).resolves.toEqual([...images].sort())
+    expect(electronModule.dialog.showOpenDialog).toHaveBeenLastCalledWith(
+      fakeWindow,
+      expect.objectContaining({ properties: ['openDirectory'] })
+    )
+  })
+
+  it('returns no images when the folder pick is cancelled', async () => {
+    electronModule.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(invoke('recipes:pickFolder')).resolves.toEqual([])
   })
 
   it('saves a recipe from a url over net.request and reports progress to the window', async () => {

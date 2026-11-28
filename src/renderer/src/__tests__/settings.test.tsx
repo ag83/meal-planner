@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import SettingsScreen from '../routes/settings'
@@ -29,11 +29,8 @@ afterEach(cleanup)
 
 const renderSettings = async (): Promise<void> => {
   render(
-    <MemoryRouter initialEntries={['/gallery', '/settings']} initialIndex={1}>
-      <Routes>
-        <Route path="/settings" element={<SettingsScreen />} />
-        <Route path="/gallery" element={<p>gallery page</p>} />
-      </Routes>
+    <MemoryRouter initialEntries={['/settings']}>
+      <SettingsScreen />
     </MemoryRouter>
   )
   await screen.findByText('(2 tags)')
@@ -198,9 +195,14 @@ describe('Settings screen', () => {
     expect(screen.getByRole('button', { name: '+ Add new tag' })).toBeTruthy()
   })
 
-  it('navigates back', async () => {
+  it('leaves navigation to the tab bar', async () => {
     await renderSettings()
-    await click('← Back')
-    expect(screen.getByText('gallery page')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Switch vault…' })).toBeTruthy()
+  })
+
+  it('describes re-tagging in terms of stored recipe text', async () => {
+    await renderSettings()
+    expect(screen.getByText(/over stored recipe text/)).toBeTruthy()
   })
 })

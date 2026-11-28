@@ -81,7 +81,7 @@ const Detail = (): React.JSX.Element => {
     setDeleting(true)
     try {
       await recipes.delete(recipe.id)
-      navigate('/gallery')
+      navigate('/search')
     } finally {
       setDeleting(false)
     }
@@ -91,7 +91,7 @@ const Detail = (): React.JSX.Element => {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-stone-50">
+      <div className="flex h-full items-center justify-center bg-stone-50">
         <span className="text-sm text-stone-400">Loading…</span>
       </div>
     )
@@ -99,10 +99,10 @@ const Detail = (): React.JSX.Element => {
 
   if (!recipe) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-stone-50">
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-stone-50">
         <p className="text-stone-500">Recipe not found.</p>
         <button
-          onClick={() => navigate('/gallery')}
+          onClick={() => navigate('/search')}
           className="text-sm text-stone-400 underline underline-offset-2 hover:text-stone-600"
         >
           Back to gallery
@@ -112,11 +112,11 @@ const Detail = (): React.JSX.Element => {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-stone-50">
+    <div className="flex h-full flex-col bg-stone-50">
       {/* Header */}
       <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-stone-200 bg-white px-5">
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => navigate('/search')}
           className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-800"
         >
           ← Back

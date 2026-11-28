@@ -26,6 +26,7 @@ export const recipes = {
     window.api.recipes.setTag(id, tagId, on),
   delete: (id: string): Promise<void> => window.api.recipes.delete(id),
   pickFiles: (): Promise<string[]> => window.api.recipes.pickFiles(),
+  pickFolder: (): Promise<string[]> => window.api.recipes.pickFolder(),
   ingest: (paths: string[]): Promise<void> => window.api.recipes.ingest(paths),
   addFromUrl: (url: string): Promise<void> => window.api.recipes.addFromUrl(url),
   openSource: (id: string): Promise<void> => window.api.recipes.openSource(id),

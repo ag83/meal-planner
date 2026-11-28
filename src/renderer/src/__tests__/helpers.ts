@@ -73,6 +73,26 @@ export const aTag = (patch: Partial<TagWithAliases> = {}): TagWithAliases => ({
   ...patch
 })
 
+// jsdom has no layout: give the virtualizer a viewport and report a width.
+export const stubLayout = (): void => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(600)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        this.callback(
+          [{ target, contentRect: { width: 600 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        )
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  )
+}
+
 export const installApi = () => {
   const progress: { emit: (p: IngestProgress) => void } = { emit: () => undefined }
   const api = {
@@ -89,6 +109,7 @@ export const installApi = () => {
       setTag: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
       pickFiles: vi.fn(async (): Promise<string[]> => []),
+      pickFolder: vi.fn(async (): Promise<string[]> => []),
       ingest: vi.fn(async () => undefined),
       addFromUrl: vi.fn(async () => undefined),
       openSource: vi.fn(async () => undefined),

@@ -2,19 +2,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { recipes, settings, tags, vault } from '../lib/ipc'
+import { useIngestStore } from '../stores/useIngestStore'
 import { useRecipesStore } from '../stores/useRecipesStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
 import { aSuggestion, aSummary, installApi } from './helpers'
 
 let api: ReturnType<typeof installApi>['api']
+let progress: ReturnType<typeof installApi>['progress']
 
 beforeEach(() => {
-  api = installApi().api
+  ;({ api, progress } = installApi())
   document.documentElement.className = ''
   useRecipesStore.setState({ items: [], loading: false })
   useSettingsStore.setState({ theme: 'system', loaded: false })
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
+  useIngestStore.setState(useIngestStore.getInitialState(), true)
 })
 
 describe('useRecipesStore', () => {
@@ -70,6 +73,129 @@ describe('useTagFilterStore', () => {
   })
 })
 
+describe('useIngestStore', () => {
+  const ingest = () => useIngestStore.getState()
+  const rows = () => ingest().items.map((i) => [i.source, i.status, i.error])
+
+  // An add that stays in flight until the test settles it.
+  const pending = () => {
+    let resolve!: () => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<undefined>((done, fail) => {
+      resolve = () => done(undefined)
+      reject = fail
+    })
+    return { promise, resolve, reject }
+  }
+
+  it('subscribes to progress once, on the first add', async () => {
+    expect(api.recipes.onProgress).not.toHaveBeenCalled()
+    await ingest().addUrl('https://x.test/a')
+    await ingest().addFiles(['/in/a.jpg'])
+    expect(api.recipes.onProgress).toHaveBeenCalledTimes(1)
+  })
+
+  it('upserts progress by source', async () => {
+    await ingest().addFiles(['/in/a.jpg', '/in/b.jpg'])
+    progress.emit({ source: '/in/a.jpg', status: 'hashing' })
+    progress.emit({ source: '/in/b.jpg', status: 'ocr' })
+    progress.emit({ source: '/in/a.jpg', status: 'done', recipeId: 'r1' })
+
+    expect(ingest().items).toEqual([
+      { source: '/in/a.jpg', status: 'done', recipeId: 'r1', label: 'a.jpg' },
+      { source: '/in/b.jpg', status: 'ocr', label: 'b.jpg' }
+    ])
+  })
+
+  it.each([
+    ['C:\\Photos\\IMG_2041.jpg', 'IMG_2041.jpg'],
+    ['\\\\nas\\share\\soup.png', 'soup.png'],
+    ['/home/me/soup.webp', 'soup.webp'],
+    ['https://example.com/recipes/ragu', 'example.com/recipes/ragu'],
+    ['HTTP://example.com/recipes/ragu//', 'example.com/recipes/ragu'],
+    ['https://example.com/', 'example.com'],
+    ['example.com/ragu/', 'example.com/ragu'],
+    ['www.russianfood.com/r/recipe.php?rid=91134#top', 'www.russianfood.com/r/recipe.php'],
+    ['https://example.com/%D1%89%D0%B8', 'example.com/щи'],
+    ['https://example.com/%F9%E8', 'example.com/%F9%E8'],
+    ['https://', 'https://']
+  ])('labels %s as %s', async (source, label) => {
+    await ingest().addUrl(source)
+    progress.emit({ source, status: 'fetching' })
+    expect(ingest().items[0].label).toBe(label)
+  })
+
+  it('reloads recipes after adding files and after adding a url', async () => {
+    api.recipes.list.mockResolvedValue([aSummary()])
+    await ingest().addFiles(['/in/a.jpg'])
+    expect(api.recipes.ingest).toHaveBeenCalledWith(['/in/a.jpg'])
+    expect(useRecipesStore.getState().items).toEqual([aSummary()])
+
+    await ingest().addUrl('https://x.test/a')
+    expect(api.recipes.addFromUrl).toHaveBeenCalledWith('https://x.test/a')
+    expect(api.recipes.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('does nothing for an empty list of files', async () => {
+    await ingest().addFiles([])
+    expect(api.recipes.ingest).not.toHaveBeenCalled()
+    expect(api.recipes.list).not.toHaveBeenCalled()
+    expect(ingest().running).toBe(false)
+  })
+
+  it('stays running until every add has settled, in any order', async () => {
+    const first = pending()
+    const second = pending()
+    api.recipes.addFromUrl.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const one = ingest().addUrl('https://x.test/one')
+    progress.emit({ source: 'https://x.test/one', status: 'fetching' })
+    const two = ingest().addUrl('https://x.test/two')
+    expect(ingest().items).toHaveLength(1)
+
+    second.resolve()
+    await two
+    expect(ingest().running).toBe(true)
+
+    first.resolve()
+    await one
+    expect(ingest().running).toBe(false)
+  })
+
+  it('records a rejected add against every source it did not finish', async () => {
+    const add = pending()
+    api.recipes.ingest.mockReturnValue(add.promise)
+    const done = ingest().addFiles(['/in/a.jpg', '/in/b.jpg', '/in/c.jpg'])
+    progress.emit({ source: '/in/a.jpg', status: 'done', recipeId: 'r1' })
+    progress.emit({ source: '/in/b.jpg', status: 'ocr' })
+    add.reject(new Error('disk full'))
+
+    await expect(done).resolves.toBeUndefined()
+    expect(rows()).toEqual([
+      ['/in/a.jpg', 'done', undefined],
+      ['/in/b.jpg', 'error', 'disk full'],
+      ['/in/c.jpg', 'error', 'disk full']
+    ])
+    expect(ingest().running).toBe(false)
+    expect(api.recipes.list).toHaveBeenCalled()
+  })
+
+  it('replaces the result of an earlier add when adding the same source fails', async () => {
+    await ingest().addUrl('https://x.test/a')
+    progress.emit({ source: 'https://x.test/a', status: 'done', recipeId: 'r1' })
+    api.recipes.addFromUrl.mockRejectedValue('No vault open')
+    await ingest().addUrl('https://x.test/a')
+
+    expect(rows()).toEqual([['https://x.test/a', 'error', 'No vault open']])
+  })
+
+  it('dismisses the list', async () => {
+    await ingest().addUrl('https://x.test/a')
+    progress.emit({ source: 'https://x.test/a', status: 'done' })
+    ingest().dismiss()
+    expect(ingest().items).toEqual([])
+  })
+})
+
 describe('ipc facade', () => {
   it('forwards every call to window.api', async () => {
     const callback = vi.fn()
@@ -84,6 +210,7 @@ describe('ipc facade', () => {
       recipes.setTag('a', 1, true),
       recipes.delete('a'),
       recipes.pickFiles(),
+      recipes.pickFolder(),
       recipes.ingest(['p']),
       recipes.addFromUrl('https://x.test/r'),
       recipes.openSource('a'),

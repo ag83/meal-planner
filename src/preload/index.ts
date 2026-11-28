@@ -18,6 +18,7 @@ const api: Window['api'] = {
       ipcRenderer.invoke('recipes:setTag', id, tagId, on),
     delete: (id: string) => ipcRenderer.invoke('recipes:delete', id),
     pickFiles: () => ipcRenderer.invoke('recipes:pickFiles'),
+    pickFolder: () => ipcRenderer.invoke('recipes:pickFolder'),
     ingest: (paths: string[]) => ipcRenderer.invoke('recipes:ingest', paths),
     addFromUrl: (url: string) => ipcRenderer.invoke('recipes:addFromUrl', url),
     openSource: (id: string) => ipcRenderer.invoke('recipes:openSource', id),

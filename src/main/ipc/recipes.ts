@@ -3,7 +3,7 @@ import fs from 'fs/promises'
 import path from 'path'
 
 import { getDb } from '../db/connection'
-import { ingestFile, type ProgressCallback } from '../ingest/pipeline'
+import { IMAGE_EXTS, ingestFile, type ProgressCallback } from '../ingest/pipeline'
 import { vaultManager } from '../vault/manager'
 import { electronFetcher } from '../web/electronFetcher'
 import { saveWebRecipe } from '../web/save'
@@ -167,6 +167,21 @@ export const registerRecipeHandlers = (): void => {
       properties: ['openFile', 'multiSelections']
     })
     return canceled ? [] : filePaths
+  })
+
+  ipcMain.handle('recipes:pickFolder', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
+      title: 'Add Folder',
+      properties: ['openDirectory']
+    })
+    if (canceled) return []
+    const [folder] = filePaths
+    const names = await fs.readdir(folder, { recursive: true })
+    return names
+      .filter((name) => IMAGE_EXTS.has(path.extname(name).slice(1).toLowerCase()))
+      .map((name) => path.join(folder, name))
+      .sort()
   })
 
   ipcMain.handle('recipes:ingest', async (event, paths: unknown) => {
