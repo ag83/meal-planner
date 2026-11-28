@@ -243,7 +243,9 @@ describe('useIngestStore', () => {
   })
 
   it('starts the next batch after a rejected one', async () => {
-    api.recipes.ingest.mockRejectedValueOnce(new Error('disk full'))
+    api.recipes.ingest.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'recipes:ingest': Error: disk full")
+    )
     await Promise.all([ingest().addFiles(['/in/a.jpg']), ingest().addFiles(['/in/b.jpg'])])
 
     expect(api.recipes.ingest).toHaveBeenLastCalledWith(['/in/b.jpg'])

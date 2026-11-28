@@ -237,6 +237,18 @@ describe('Detail', () => {
     expect(screen.queryByRole('button', { name: 'Remove Печень' })).toBeNull()
   })
 
+  it.each([
+    [aRecipe(), 'The recipe, its image and its tags will be permanently removed.'],
+    [
+      aRecipe({ type: 'web', ext: null, sourceUrl: 'https://x.test/r' }),
+      'The recipe and its tags will be permanently removed.'
+    ]
+  ])('says what deleting removes', async (recipe, copy) => {
+    await loaded(recipe)
+    await click('Delete')
+    expect(screen.getByText(copy)).toBeTruthy()
+  })
+
   it('can cancel deletion', async () => {
     await loaded()
     await click('Delete')
@@ -253,7 +265,9 @@ describe('Detail', () => {
   })
 
   it('stays on the recipe when deletion fails, and can try again', async () => {
-    api.recipes.delete.mockRejectedValueOnce(new Error('file is in use'))
+    api.recipes.delete.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'recipes:delete': Error: file is in use")
+    )
     await loaded()
     await confirmDelete()
     expect((await screen.findByRole('alert')).textContent).toBe('file is in use')

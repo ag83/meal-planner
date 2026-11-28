@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import type { IngestProgress, IngestStatus } from '../../../shared/types'
+import { errorMessage } from '../lib/errors'
 import { recipes } from '../lib/ipc'
 import { useRecipesStore } from './useRecipesStore'
 
@@ -56,7 +57,7 @@ export const useIngestStore = create<IngestState>((set, get) => {
     try {
       await call()
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorMessage(error)
       for (const source of sources) {
         const row = get().items.find((x) => x.source === source)
         // A row left over from an earlier add says nothing about how this one ended.

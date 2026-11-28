@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { IngestStatus } from '../../../shared/types'
+import { errorMessage } from '../lib/errors'
 import { recipes } from '../lib/ipc'
 import { type ProgressItem, useIngestStore } from '../stores/useIngestStore'
 
@@ -132,7 +133,7 @@ const AddScreen = (): React.JSX.Element => {
       }
       await addFiles(picked)
     } catch (err) {
-      setPickError(err instanceof Error ? err.message : String(err))
+      setPickError(errorMessage(err))
     }
   }
 

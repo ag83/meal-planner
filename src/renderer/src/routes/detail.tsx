@@ -3,9 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import type { RecipeFull, RecipeTag, TagSuggestion } from '../../../shared/types'
 import { TagCombobox } from '../components/TagCombobox'
+import { errorMessage } from '../lib/errors'
 import { recipes } from '../lib/ipc'
-
-const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // ── Tag chip ─────────────────────────────────────────────────────────────────
 
@@ -295,7 +294,9 @@ const RecipeScreen = ({ id }: { id: string }): React.JSX.Element => {
           <div className="w-80 rounded-2xl bg-white p-6 shadow-xl">
             <p className="font-semibold text-stone-800">Delete this recipe?</p>
             <p className="mt-1 text-sm text-stone-500">
-              The image and all tags will be permanently removed.
+              {recipe?.ext
+                ? 'The recipe, its image and its tags will be permanently removed.'
+                : 'The recipe and its tags will be permanently removed.'}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

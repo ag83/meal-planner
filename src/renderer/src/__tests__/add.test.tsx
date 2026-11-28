@@ -114,7 +114,11 @@ describe('Add screen', () => {
   })
 
   it('says why a picker failed, until the next pick', async () => {
-    api.recipes.pickFolder.mockRejectedValueOnce(new Error('EPERM: operation not permitted'))
+    api.recipes.pickFolder.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'recipes:pickFolder': Error: EPERM: operation not permitted"
+      )
+    )
     renderAdd()
     await click('Add folder')
     expect(screen.getByRole('alert').textContent).toBe('EPERM: operation not permitted')

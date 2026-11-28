@@ -58,11 +58,18 @@ export const TagCombobox = ({
       setOpen(false)
       return
     }
-    tagsIpc.suggest(q).then((results) => {
-      const filtered = results.filter((r) => !selectedIds.has(r.id))
-      setSuggestions(filtered)
-      setOpen(filtered.length > 0)
-    })
+    tagsIpc
+      .suggest(q)
+      .then((results) => {
+        const filtered = results.filter((r) => !selectedIds.has(r.id))
+        setSuggestions(filtered)
+        setOpen(filtered.length > 0)
+      })
+      .catch(() => {
+        // Stale suggestions would offer tags the current query never matched.
+        setSuggestions([])
+        setOpen(false)
+      })
   }, [debouncedQuery, selectedIds])
 
   // Close on outside click
