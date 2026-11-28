@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3'
 import fs from 'fs/promises'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,21 +34,74 @@ const exists = (...parts: string[]): Promise<boolean> =>
 
 const DB_FILES = ['meal-planner.db', 'meal-planner.db-wal', 'meal-planner.db-shm']
 
-// The dummy database is not valid SQLite, so opening succeeds only if it was removed.
-const writeOldVault = async (vaultJson: object): Promise<void> => {
+const RECORDED = [
+  { id: 'AbCdEf012345', ext: 'jpg' },
+  { id: 'zz_yy-xx0987', ext: 'png' }
+]
+
+// Names a photo library holds; none of them is recorded in the old database.
+const FOREIGN = [
+  ['pictures', 'IMG_20240101.jpg'],
+  ['pictures', 'QwErTy123456.jpg'],
+  ['pictures', 'nested', 'deep.jpg'],
+  ['thumbs', 'IMG_20240101.webp'],
+  ['my-notes', 'keep.txt'],
+  ['keep.txt']
+]
+
+const LEGACY_SCHEMA = `
+  CREATE TABLE recipes (
+    id         TEXT    PRIMARY KEY,
+    ext        TEXT    NOT NULL,
+    sha256     TEXT    NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`
+
+type Row = { id: string; ext: string }
+
+const insertRows = (db: Database.Database, rows: Row[]): void => {
+  const insert = db.prepare(
+    'INSERT INTO recipes (id, ext, sha256, created_at, updated_at) VALUES (?, ?, ?, 1, 1)'
+  )
+  rows.forEach((row, i) => insert.run(row.id, row.ext, `sha${i}`))
+}
+
+const writeLegacyDb = (dbPath: string, rows: Row[]): Database.Database => {
+  const db = new Database(dbPath)
+  db.pragma('journal_mode = WAL')
+  db.exec(LEGACY_SCHEMA)
+  insertRows(db, rows)
+  return db
+}
+
+const writeRecordedFiles = async (rows: Row[]): Promise<void> => {
+  for (const { id, ext } of rows) {
+    await fs.writeFile(at('pictures', `${id}.${ext}`), 'old picture')
+    await fs.writeFile(at('thumbs', `${id}.webp`), 'old thumb')
+  }
+}
+
+const writeFolders = async (vaultJson: object): Promise<void> => {
   await fs.mkdir(at('pictures', 'nested'), { recursive: true })
   await fs.mkdir(at('thumbs'), { recursive: true })
   await fs.mkdir(at('my-notes'))
   await fs.writeFile(at('vault.json'), JSON.stringify(vaultJson))
-  const files = [
-    ...DB_FILES.map((name) => [name]),
-    ['pictures', 'old.jpg'],
-    ['pictures', 'nested', 'deep.jpg'],
-    ['thumbs', 'old.webp'],
-    ['my-notes', 'keep.txt'],
-    ['keep.txt']
-  ]
-  for (const file of files) await fs.writeFile(at(...file), 'old data')
+  for (const file of FOREIGN) await fs.writeFile(at(...file), 'old data')
+}
+
+const writeLegacyVault = async (vaultJson: object, rows: Row[] = RECORDED): Promise<void> => {
+  await writeFolders(vaultJson)
+  writeLegacyDb(at('meal-planner.db'), rows).close()
+  await writeRecordedFiles(rows)
+}
+
+// The dummy database is not valid SQLite, so opening succeeds only if it was removed.
+const writeOldVault = async (vaultJson: object): Promise<void> => {
+  await writeFolders(vaultJson)
+  for (const name of DB_FILES) await fs.writeFile(at(name), 'old data')
+  await fs.writeFile(at('pictures', 'old.jpg'), 'old data')
+  await fs.writeFile(at('thumbs', 'old.webp'), 'old data')
 }
 
 const expectOldDataIntact = async (): Promise<void> => {
@@ -55,6 +109,20 @@ const expectOldDataIntact = async (): Promise<void> => {
   await expect(exists('pictures', 'old.jpg')).resolves.toBe(true)
   await expect(exists('thumbs', 'old.webp')).resolves.toBe(true)
 }
+
+const expectForeignFilesIntact = async (): Promise<void> => {
+  for (const file of FOREIGN)
+    await expect(fs.readFile(at(...file), 'utf-8')).resolves.toBe('old data')
+}
+
+const expectRecordedFiles = async (present: boolean): Promise<void> => {
+  for (const { id, ext } of RECORDED) {
+    await expect(exists('pictures', `${id}.${ext}`)).resolves.toBe(present)
+    await expect(exists('thumbs', `${id}.webp`)).resolves.toBe(present)
+  }
+}
+
+const recipeCount = (): unknown => getDb().prepare('SELECT COUNT(*) AS n FROM recipes').get()
 
 describe('vaultManager', () => {
   it('initializes a new vault, seeds tags and remembers it', async () => {
@@ -73,7 +141,7 @@ describe('vaultManager', () => {
   })
 
   it('resets a schema-6 vault', async () => {
-    await writeOldVault({ schemaVersion: 6, createdAt: 123, appVersion: '0.0.1' })
+    await writeLegacyVault({ schemaVersion: 6, createdAt: 123, appVersion: '0.0.1' })
 
     const info = await vaultManager.open(at())
 
@@ -88,24 +156,126 @@ describe('vaultManager', () => {
       createdAt: 123,
       appVersion: '9.9.9'
     })
-    await expect(fs.readdir(at('pictures'))).resolves.toEqual([])
-    await expect(fs.readdir(at('thumbs'))).resolves.toEqual([])
-    expect(getDb().prepare('SELECT COUNT(*) AS n FROM recipes').get()).toEqual({ n: 0 })
+    expect(recipeCount()).toEqual({ n: 0 })
     expect(getDb().prepare('SELECT COUNT(*) AS n FROM tags').get()).not.toEqual({ n: 0 })
     closeDb()
     await expect(exists('meal-planner.db-wal')).resolves.toBe(false)
   })
 
-  it('leaves everything else in the vault folder alone when resetting', async () => {
-    await writeOldVault({ schemaVersion: 6 })
+  it('removes only the pictures and thumbnails the old database records', async () => {
+    await writeLegacyVault({ schemaVersion: 6 })
 
     await vaultManager.open(at())
 
-    await expect(fs.readFile(at('keep.txt'), 'utf-8')).resolves.toBe('old data')
-    await expect(fs.readFile(at('my-notes', 'keep.txt'), 'utf-8')).resolves.toBe('old data')
+    await expectRecordedFiles(false)
+    await expectForeignFilesIntact()
+    await expect(fs.readdir(at('pictures', 'nested'))).resolves.toEqual(['deep.jpg'])
   })
 
-  it('releases an open database handle before deleting its files', async () => {
+  it('stamps a creation time when the old vault.json has none', async () => {
+    await writeLegacyVault({ schemaVersion: 6 })
+    const before = Date.now()
+
+    const info = await vaultManager.open(at())
+
+    expect(info.createdAt).toBeGreaterThanOrEqual(before)
+    await expect(readVaultJson()).resolves.toMatchObject({ createdAt: info.createdAt })
+  })
+
+  it('honours rows that are still only in the write-ahead log', async () => {
+    await writeFolders({ schemaVersion: 6 })
+    await writeRecordedFiles(RECORDED)
+    const source = path.join(root, 'source')
+    await fs.mkdir(source)
+    const writer = writeLegacyDb(path.join(source, 'meal-planner.db'), [])
+    writer.pragma('wal_autocheckpoint = 0')
+    insertRows(writer, RECORDED)
+    for (const name of DB_FILES) await fs.copyFile(path.join(source, name), at(name))
+    writer.close()
+    const mainOnly = path.join(root, 'main-only')
+    await fs.mkdir(mainOnly)
+    await fs.copyFile(at('meal-planner.db'), path.join(mainOnly, 'meal-planner.db'))
+    const withoutLog = new Database(path.join(mainOnly, 'meal-planner.db'))
+    const inMainFile = withoutLog.prepare("SELECT name FROM sqlite_master WHERE name = 'recipes'")
+    expect(inMainFile.all()).toEqual([])
+    withoutLog.close()
+
+    await vaultManager.open(at())
+
+    await expectRecordedFiles(false)
+    await expectForeignFilesIntact()
+  })
+
+  it.each([
+    ['there is no database', async (): Promise<void> => {}],
+    [
+      'the database is not SQLite',
+      (): Promise<void> => fs.writeFile(at('meal-planner.db'), 'old data')
+    ],
+    [
+      'the database has no recipes table',
+      async (): Promise<void> => {
+        const db = new Database(at('meal-planner.db'))
+        db.exec('CREATE TABLE other (id TEXT)')
+        db.close()
+      }
+    ]
+  ])('deletes nothing from pictures or thumbs when %s', async (_name, writeDb) => {
+    await writeFolders({ schemaVersion: 6, createdAt: 5 })
+    await writeRecordedFiles(RECORDED)
+    await writeDb()
+
+    await expect(vaultManager.open(at())).resolves.toMatchObject({ schemaVersion: 7 })
+
+    await expectRecordedFiles(true)
+    await expectForeignFilesIntact()
+    expect(recipeCount()).toEqual({ n: 0 })
+    await expect(readVaultJson()).resolves.toMatchObject({ schemaVersion: 7, createdAt: 5 })
+  })
+
+  it('ignores rows whose id or extension could name anything else', async () => {
+    await writeFolders({ schemaVersion: 6 })
+    writeLegacyDb(at('meal-planner.db'), [
+      { id: '../x', ext: 'jpg' },
+      { id: '..\\AbCdEf012', ext: 'jpg' },
+      { id: 'AbCdEf012345', ext: 'gif' },
+      { id: 'zz_yy-xx0987', ext: '../../keep.txt' },
+      { id: 'Short', ext: 'jpg' }
+    ]).close()
+    await fs.writeFile(at('x.jpg'), 'outside')
+    await fs.writeFile(at('x.webp'), 'outside')
+    await fs.writeFile(at('pictures', 'AbCdEf012345.gif'), 'unrecorded type')
+    await fs.writeFile(at('pictures', 'Short.jpg'), 'short id')
+    await writeRecordedFiles(RECORDED)
+
+    await vaultManager.open(at())
+
+    await expect(exists('x.jpg')).resolves.toBe(true)
+    await expect(exists('x.webp')).resolves.toBe(true)
+    await expect(exists('pictures', 'AbCdEf012345.gif')).resolves.toBe(true)
+    await expect(exists('pictures', 'Short.jpg')).resolves.toBe(true)
+    await expectRecordedFiles(true)
+    await expectForeignFilesIntact()
+  })
+
+  it('removes regular files only, never a folder or a link', async () => {
+    await writeFolders({ schemaVersion: 6 })
+    writeLegacyDb(at('meal-planner.db'), [{ id: 'DirName12345', ext: 'jpg' }]).close()
+    await fs.mkdir(at('pictures', 'DirName12345.jpg'))
+    await fs.writeFile(at('pictures', 'DirName12345.jpg', 'inside.jpg'), 'kept')
+    const outside = path.join(root, 'outside')
+    await fs.mkdir(outside)
+    await fs.writeFile(path.join(outside, 'precious.jpg'), 'kept')
+    await fs.symlink(outside, at('thumbs', 'DirName12345.webp'), 'junction')
+
+    await vaultManager.open(at())
+
+    await expect(exists('pictures', 'DirName12345.jpg', 'inside.jpg')).resolves.toBe(true)
+    expect((await fs.lstat(at('thumbs', 'DirName12345.webp'))).isSymbolicLink()).toBe(true)
+    await expect(fs.readFile(path.join(outside, 'precious.jpg'), 'utf-8')).resolves.toBe('kept')
+  })
+
+  it('releases an open database handle of the same vault before deleting its files', async () => {
     await vaultManager.open(at())
     const stale = getDb()
     await fs.writeFile(at('vault.json'), JSON.stringify({ schemaVersion: 6 }))
@@ -116,21 +286,39 @@ describe('vaultManager', () => {
     expect(getDb().open).toBe(true)
   })
 
-  it('repeats a reset that was interrupted, because vault.json is rewritten last', async () => {
-    await writeOldVault({ schemaVersion: 6 })
-    const realRm = fs.rm
-    const rm = vi.spyOn(fs, 'rm').mockImplementation(async (target, options) => {
-      if (String(target).endsWith('old.webp')) throw new Error('file is locked')
-      return realRm(target, options)
+  it('keeps another open vault usable when a reset fails', async () => {
+    const other = path.join(root, 'other')
+    await vaultManager.open(other)
+    const otherDb = getDb()
+    await writeLegacyVault({ schemaVersion: 6 })
+    const unlink = vi.spyOn(fs, 'unlink').mockRejectedValue(new Error('file is locked'))
+
+    await expect(vaultManager.open(at())).rejects.toThrow('file is locked')
+    unlink.mockRestore()
+
+    expect(getDb()).toBe(otherDb)
+    expect(recipeCount()).toEqual({ n: 0 })
+    expect(vaultManager.getCurrent()?.path).toBe(other)
+  })
+
+  it('repeats a reset that was interrupted, because the database and vault.json go last', async () => {
+    await writeLegacyVault({ schemaVersion: 6 })
+    const locked = `${RECORDED[1].id}.webp`
+    const realUnlink = fs.unlink
+    const unlink = vi.spyOn(fs, 'unlink').mockImplementation(async (target) => {
+      if (String(target).endsWith(locked)) throw new Error('file is locked')
+      return realUnlink(target)
     })
 
     await expect(vaultManager.open(at())).rejects.toThrow('file is locked')
-    rm.mockRestore()
-    for (const name of DB_FILES) await expect(exists(name)).resolves.toBe(false)
+    unlink.mockRestore()
+    await expect(exists('thumbs', locked)).resolves.toBe(true)
+    await expect(exists('meal-planner.db')).resolves.toBe(true)
     await expect(readVaultJson()).resolves.toEqual({ schemaVersion: 6 })
 
     await expect(vaultManager.open(at())).resolves.toMatchObject({ schemaVersion: 7 })
-    await expect(fs.readdir(at('thumbs'))).resolves.toEqual([])
+    await expectRecordedFiles(false)
+    await expectForeignFilesIntact()
   })
 
   it('leaves a schema-7 vault untouched', async () => {

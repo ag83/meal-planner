@@ -22,6 +22,12 @@ export const initDb = (vaultPath: string): Database.Database => {
   return db
 }
 
+export const closeDbAt = (vaultPath: string): void => {
+  if (currentVaultPath !== null && path.resolve(currentVaultPath) === path.resolve(vaultPath)) {
+    closeDb()
+  }
+}
+
 export const closeDb = (): void => {
   db?.close()
   db = null

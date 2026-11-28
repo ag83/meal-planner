@@ -1,9 +1,10 @@
+import Database from 'better-sqlite3'
 import { app } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 
 import type { AppConfig, VaultInfo, VaultJson } from '../../shared/types'
-import { closeDb, initDb } from '../db/connection'
+import { closeDbAt, initDb } from '../db/connection'
 import { seedFromFile } from '../tags/seed'
 import { reconcile } from './reconcile'
 
@@ -14,6 +15,45 @@ const OLDEST_KEPT_SCHEMA_VERSION = 7
 // A vault.json without a numeric version is no proof of an old vault, so nothing is deleted.
 const isLegacyVault = ({ schemaVersion }: VaultJson): boolean =>
   typeof schemaVersion === 'number' && schemaVersion < OLDEST_KEPT_SCHEMA_VERSION
+
+const LEGACY_ID = /^[A-Za-z0-9_-]{12}$/
+const LEGACY_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
+
+// The vault may sit in a folder whose pictures/ is the user's own photo library (the home
+// folder on a case-insensitive file system), so only files the old database names are ours.
+const readLegacyFiles = (dbPath: string): string[][] => {
+  let db: Database.Database | null = null
+  try {
+    db = new Database(dbPath, { fileMustExist: true })
+    const rows = db.prepare('SELECT id, ext FROM recipes').all() as { id: unknown; ext: unknown }[]
+    return rows
+      .filter(
+        ({ id, ext }) =>
+          typeof id === 'string' &&
+          LEGACY_ID.test(id) &&
+          typeof ext === 'string' &&
+          LEGACY_EXTS.has(ext)
+      )
+      .flatMap(({ id, ext }) => [
+        ['pictures', `${id}.${ext}`],
+        ['thumbs', `${id}.webp`]
+      ])
+  } catch {
+    return []
+  } finally {
+    db?.close()
+  }
+}
+
+const removeRegularFile = async (filePath: string): Promise<void> => {
+  try {
+    if (!(await fs.lstat(filePath)).isFile()) return
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  await fs.unlink(filePath)
+}
 
 class VaultManager {
   private current: VaultInfo | null = null
@@ -92,20 +132,18 @@ class VaultManager {
     return this.writeVaultJson(vaultPath, Date.now())
   }
 
-  // Destructive by design: vaults this old hold nothing worth migrating. vault.json is
-  // rewritten last, so an interrupted wipe is repeated on the next open.
+  // Destructive by design: vaults this old hold nothing worth migrating. The database goes
+  // after the files it lists and vault.json last, so an interrupted wipe is repeated in full.
   private async recreateLegacyVault(vaultPath: string, legacy: VaultJson): Promise<VaultJson> {
-    closeDb()
+    closeDbAt(vaultPath)
+    const dbPath = path.join(vaultPath, 'meal-planner.db')
+    for (const parts of readLegacyFiles(dbPath)) {
+      await removeRegularFile(path.join(vaultPath, ...parts))
+    }
     for (const suffix of ['', '-wal', '-shm']) {
-      await fs.rm(path.join(vaultPath, `meal-planner.db${suffix}`), { force: true })
+      await fs.rm(`${dbPath}${suffix}`, { force: true })
     }
-    for (const dir of ['pictures', 'thumbs']) {
-      const dirPath = path.join(vaultPath, dir)
-      for (const entry of await fs.readdir(dirPath)) {
-        await fs.rm(path.join(dirPath, entry), { recursive: true, force: true })
-      }
-    }
-    return this.writeVaultJson(vaultPath, legacy.createdAt)
+    return this.writeVaultJson(vaultPath, legacy.createdAt ?? Date.now())
   }
 
   private async writeVaultJson(vaultPath: string, createdAt: number): Promise<VaultJson> {
