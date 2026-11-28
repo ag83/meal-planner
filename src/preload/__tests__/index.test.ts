@@ -34,6 +34,8 @@ describe('preload', () => {
       ['recipes', 'delete', ['a'], 'recipes:delete'],
       ['recipes', 'pickFiles', [], 'recipes:pickFiles'],
       ['recipes', 'ingest', [['p']], 'recipes:ingest'],
+      ['recipes', 'addFromUrl', ['https://x.test/r'], 'recipes:addFromUrl'],
+      ['recipes', 'openSource', ['a'], 'recipes:openSource'],
       ['tags', 'suggest', ['к', 5], 'tags:suggest'],
       ['tags', 'list', ['user'], 'tags:list'],
       ['tags', 'create', [{}], 'tags:create'],

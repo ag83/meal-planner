@@ -1,14 +1,21 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 
-import type { IngestProgress } from '../../shared/types'
 import { getDb } from '../db/connection'
-import { ingestFile } from '../ingest/pipeline'
+import { ingestFile, type ProgressCallback } from '../ingest/pipeline'
 import { vaultManager } from '../vault/manager'
+import { electronFetcher } from '../web/electronFetcher'
+import { saveWebRecipe } from '../web/save'
+import { isHttpUrl } from '../web/url'
 
 const parseList = (json: string | null): string[] | null =>
   json === null ? null : (JSON.parse(json) as string[])
+
+const progressSender = (sender: WebContents): ProgressCallback => {
+  const win = BrowserWindow.fromWebContents(sender)
+  return (p) => win?.webContents.send('ingest:progress', p)
+}
 
 export const registerRecipeHandlers = (): void => {
   ipcMain.handle('recipes:list', () => {
@@ -171,14 +178,33 @@ export const registerRecipeHandlers = (): void => {
     if (!vault) throw new Error('No vault open')
 
     const db = getDb()
-    const win = BrowserWindow.fromWebContents(event.sender)
-
-    const sendProgress = (p: IngestProgress): void => {
-      win?.webContents.send('ingest:progress', p)
-    }
+    const sendProgress = progressSender(event.sender)
 
     for (const filePath of paths as string[]) {
       await ingestFile(db, vault.path, filePath, sendProgress)
     }
+  })
+
+  ipcMain.handle('recipes:addFromUrl', async (event, url: unknown) => {
+    if (typeof url !== 'string') throw new Error('Invalid url')
+    const vault = vaultManager.getCurrent()
+    if (!vault) throw new Error('No vault open')
+
+    await saveWebRecipe(getDb(), vault.path, url, electronFetcher, progressSender(event.sender))
+  })
+
+  ipcMain.handle('recipes:openSource', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Invalid id')
+    if (!vaultManager.getCurrent()) throw new Error('No vault open')
+
+    const recipe = getDb()
+      .prepare<
+        [string],
+        { sourceUrl: string }
+      >("SELECT source_url AS sourceUrl FROM recipes WHERE id = ? AND type = 'web'")
+      .get(id)
+    // The link opens outside the app, so the scheme is checked again whatever the vault holds.
+    if (!recipe || !isHttpUrl(recipe.sourceUrl)) throw new Error('Recipe has no source link')
+    await shell.openExternal(recipe.sourceUrl)
   })
 }

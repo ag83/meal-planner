@@ -12,6 +12,7 @@ import {
   paths,
   sentToRenderer
 } from '../../__tests__/electronMock'
+import { FakeIncoming, FakeRequest } from '../../__tests__/fakeNet'
 import { closeDb, getDb } from '../../db/connection'
 import { runOcr } from '../../ocr/worker'
 import { vaultManager } from '../../vault/manager'
@@ -77,7 +78,9 @@ describe('recipe handlers without a vault', () => {
 
   it.each([
     ['recipes:delete', 'x'],
-    ['recipes:ingest', []]
+    ['recipes:ingest', []],
+    ['recipes:addFromUrl', 'https://example.com/shchi'],
+    ['recipes:openSource', 'x']
   ])('%s rejects', async (channel, arg) => {
     await expect(invoke(channel, arg)).rejects.toThrow('No vault open')
   })
@@ -190,6 +193,8 @@ describe('recipe handlers', () => {
     await expect(invoke('recipes:setTag', 'a', 1, 'yes')).rejects.toThrow('Invalid on')
     await expect(invoke('recipes:delete', 1)).rejects.toThrow('Invalid id')
     await expect(invoke('recipes:ingest', [1])).rejects.toThrow('Invalid paths')
+    await expect(invoke('recipes:addFromUrl', 1)).rejects.toThrow('Invalid url')
+    await expect(invoke('recipes:openSource', 1)).rejects.toThrow('Invalid id')
   })
 
   it('returns null for an unknown recipe', async () => {
@@ -309,6 +314,71 @@ describe('recipe handlers', () => {
     await expect(invoke('recipes:pickFiles')).resolves.toEqual(['a.jpg'])
     electronModule.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
     await expect(invoke('recipes:pickFiles')).resolves.toEqual([])
+  })
+
+  it('saves a recipe from a url over net.request and reports progress to the window', async () => {
+    const url = 'https://example.com/shchi'
+    const recipe = { '@type': 'Recipe', name: 'Щи', recipeIngredient: ['капуста'] }
+    electronModule.net.request.mockImplementationOnce(() => {
+      const request = new FakeRequest()
+      request.end.mockImplementation(() => {
+        const incoming = new FakeIncoming(200, { 'content-type': 'text/html; charset=utf-8' })
+        request.emit('redirect', 301, 'GET', `${url}/final`, {})
+        request.emit('response', incoming)
+        incoming.emit(
+          'data',
+          Buffer.from(`<script type="application/ld+json">${JSON.stringify(recipe)}</script>`)
+        )
+        incoming.emit('end')
+      })
+      return request
+    })
+    sentToRenderer.mockClear()
+
+    await invoke('recipes:addFromUrl', url)
+
+    expect(sentToRenderer.mock.calls.map(([channel, p]) => [channel, p.status, p.source])).toEqual(
+      ['fetching', 'extracting', 'tagging', 'done'].map((status) => [
+        'ingest:progress',
+        status,
+        url
+      ])
+    )
+    const saved = (sentToRenderer.mock.lastCall![1] as IngestProgress).recipeId
+    await expect(invoke('recipes:get', saved)).resolves.toMatchObject({
+      type: 'web',
+      title: 'Щи',
+      sourceUrl: `${url}/final`
+    })
+  })
+
+  it('opens the source link of a web recipe', async () => {
+    insertWebRecipe('web', 4000)
+    electronModule.shell.openExternal.mockClear()
+
+    await invoke('recipes:openSource', 'web')
+
+    expect(electronModule.shell.openExternal).toHaveBeenCalledTimes(1)
+    expect(electronModule.shell.openExternal).toHaveBeenCalledWith('https://example.com/web')
+  })
+
+  it.each([
+    ['a photo recipe', 'older'],
+    ['an unknown recipe', 'nope'],
+    ['a stored link that is not http', 'file'],
+    ['a stored link that is not an address', 'junk']
+  ])('opens no source link for %s', async (_case, id) => {
+    const insert = getDb().prepare(
+      "INSERT INTO recipes (id,type,source_url,created_at,updated_at) VALUES (?,'web',?,1,1)"
+    )
+    insert.run('file', 'file:///C:/Windows/System32/calc.exe')
+    insert.run('junk', 'junk')
+    // A photo recipe stays closed even if its row somehow carries a link.
+    getDb().prepare("UPDATE recipes SET source_url='https://example.com/p' WHERE id='older'").run()
+    electronModule.shell.openExternal.mockClear()
+
+    await expect(invoke('recipes:openSource', id)).rejects.toThrow('Recipe has no source link')
+    expect(electronModule.shell.openExternal).not.toHaveBeenCalled()
   })
 
   it('ingests files and reports progress to the window', async () => {

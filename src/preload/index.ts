@@ -19,6 +19,8 @@ const api: Window['api'] = {
     delete: (id: string) => ipcRenderer.invoke('recipes:delete', id),
     pickFiles: () => ipcRenderer.invoke('recipes:pickFiles'),
     ingest: (paths: string[]) => ipcRenderer.invoke('recipes:ingest', paths),
+    addFromUrl: (url: string) => ipcRenderer.invoke('recipes:addFromUrl', url),
+    openSource: (id: string) => ipcRenderer.invoke('recipes:openSource', id),
     onProgress: (cb: (p: IngestProgress) => void) => {
       const handler = (_: Electron.IpcRendererEvent, p: IngestProgress): void => cb(p)
       ipcRenderer.on('ingest:progress', handler)

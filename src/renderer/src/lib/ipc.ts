@@ -27,6 +27,8 @@ export const recipes = {
   delete: (id: string): Promise<void> => window.api.recipes.delete(id),
   pickFiles: (): Promise<string[]> => window.api.recipes.pickFiles(),
   ingest: (paths: string[]): Promise<void> => window.api.recipes.ingest(paths),
+  addFromUrl: (url: string): Promise<void> => window.api.recipes.addFromUrl(url),
+  openSource: (id: string): Promise<void> => window.api.recipes.openSource(id),
   onProgress: (cb: (p: IngestProgress) => void): (() => void) => window.api.recipes.onProgress(cb)
 }
 

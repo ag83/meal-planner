@@ -142,12 +142,20 @@ describe('Gallery', () => {
     await click('+ Add Recipes')
 
     expect(screen.getByText('Adding recipes…')).toBeTruthy()
-    act(() => progress.emit({ filePath: 'C:\\in\\a.jpg', status: 'ocr' }))
+    act(() => progress.emit({ source: 'C:\\in\\a.jpg', status: 'ocr' }))
     expect(screen.getByText('OCR…')).toBeTruthy()
+    for (const [status, label] of [
+      ['fetching', 'Fetching…'],
+      ['extracting', 'Reading…'],
+      ['image', 'Image…']
+    ] as const) {
+      act(() => progress.emit({ source: 'C:\\in\\a.jpg', status }))
+      expect(screen.getByText(label)).toBeTruthy()
+    }
     act(() => {
-      progress.emit({ filePath: 'C:\\in\\a.jpg', status: 'done' })
-      progress.emit({ filePath: '/in/b.jpg', status: 'duplicate' })
-      progress.emit({ filePath: '/in/c.jpg', status: 'error' })
+      progress.emit({ source: 'C:\\in\\a.jpg', status: 'done' })
+      progress.emit({ source: '/in/b.jpg', status: 'duplicate' })
+      progress.emit({ source: '/in/c.jpg', status: 'error' })
     })
     expect(screen.getByText('a.jpg')).toBeTruthy()
     await act(async () => finish())

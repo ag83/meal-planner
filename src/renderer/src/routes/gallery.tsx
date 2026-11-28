@@ -25,6 +25,9 @@ const STATUS_LABEL: Record<IngestStatus, string> = {
   thumbnail: 'Thumbnail…',
   ocr: 'OCR…',
   tagging: 'Tagging…',
+  fetching: 'Fetching…',
+  extracting: 'Reading…',
+  image: 'Image…',
   done: 'Done',
   duplicate: 'Duplicate',
   error: 'Error'
@@ -36,6 +39,9 @@ const STATUS_COLOR: Record<IngestStatus, string> = {
   thumbnail: 'text-stone-400',
   ocr: 'text-amber-500',
   tagging: 'text-amber-500',
+  fetching: 'text-stone-400',
+  extracting: 'text-amber-500',
+  image: 'text-stone-400',
   done: 'text-emerald-600',
   duplicate: 'text-sky-500',
   error: 'text-red-500'
@@ -163,10 +169,10 @@ const Gallery = (): React.JSX.Element => {
   useEffect(() => {
     return recipes.onProgress((p) => {
       setProgressItems((prev) => {
-        const idx = prev.findIndex((x) => x.filePath === p.filePath)
+        const idx = prev.findIndex((x) => x.source === p.source)
         const item: ProgressItem = {
           ...p,
-          fileName: p.filePath.split(/[/\\]/).pop() ?? p.filePath
+          fileName: p.source.split(/[/\\]/).pop() ?? p.source
         }
         return idx >= 0 ? prev.map((x, i) => (i === idx ? item : x)) : [...prev, item]
       })
@@ -457,8 +463,8 @@ const Gallery = (): React.JSX.Element => {
             </div>
             <ul className="max-h-56 divide-y divide-stone-50 overflow-y-auto">
               {progressItems.map((item) => (
-                <li key={item.filePath} className="flex items-center justify-between px-4 py-1.5">
-                  <span className="truncate text-xs text-stone-700" title={item.filePath}>
+                <li key={item.source} className="flex items-center justify-between px-4 py-1.5">
+                  <span className="truncate text-xs text-stone-700" title={item.source}>
                     {item.fileName}
                   </span>
                   <span

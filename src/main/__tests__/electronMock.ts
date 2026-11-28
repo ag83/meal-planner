@@ -26,6 +26,7 @@ export const electronModule = {
   dialog: { showOpenDialog: vi.fn() },
   shell: { openPath: vi.fn(), openExternal: vi.fn() },
   protocol: { handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() },
+  net: { request: vi.fn() },
   BrowserWindow: { fromWebContents: vi.fn(() => fakeWindow) }
 }
 

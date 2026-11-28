@@ -26,11 +26,15 @@ export type IngestStatus =
   | 'thumbnail'
   | 'ocr'
   | 'tagging'
+  | 'fetching'
+  | 'extracting'
+  | 'image'
   | 'done'
   | 'error'
 
 export interface IngestProgress {
-  filePath: string
+  // The file path or the url being added.
+  source: string
   status: IngestStatus
   recipeId?: string
   error?: string

@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3'
-import crypto from 'crypto'
 import fs from 'fs/promises'
 import path from 'path'
 
@@ -7,6 +6,7 @@ import type { IngestProgress } from '../../shared/types'
 import { titleFromOcr } from '../ocr/title'
 import { runOcr } from '../ocr/worker'
 import { hashFile } from '../services/hasher'
+import { generateId } from '../services/id'
 import { makeThumbnail } from '../services/thumbnailer'
 import { applyMachineTags, machineTagText } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
@@ -16,10 +16,6 @@ export type ProgressCallback = (p: IngestProgress) => void
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
 
-const generateId = (): string => {
-  return crypto.randomBytes(9).toString('base64url')
-}
-
 export const ingestFile = async (
   db: Database.Database,
   vaultPath: string,
@@ -28,16 +24,16 @@ export const ingestFile = async (
 ): Promise<void> => {
   const ext = path.extname(srcPath).slice(1).toLowerCase()
   if (!IMAGE_EXTS.has(ext)) {
-    onProgress({ filePath: srcPath, status: 'error', error: `Unsupported type: .${ext}` })
+    onProgress({ source: srcPath, status: 'error', error: `Unsupported type: .${ext}` })
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'hashing' })
+  onProgress({ source: srcPath, status: 'hashing' })
   let sha256: string
   try {
     sha256 = await hashFile(srcPath)
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: String(err) })
+    onProgress({ source: srcPath, status: 'error', error: String(err) })
     return
   }
 
@@ -45,7 +41,7 @@ export const ingestFile = async (
     .prepare<[string], { id: string }>('SELECT id FROM recipes WHERE sha256 = ?')
     .get(sha256)
   if (dup) {
-    onProgress({ filePath: srcPath, status: 'duplicate', recipeId: dup.id })
+    onProgress({ source: srcPath, status: 'duplicate', recipeId: dup.id })
     return
   }
 
@@ -54,15 +50,15 @@ export const ingestFile = async (
   const thumbsDir = path.join(vaultPath, 'thumbs')
   const destPath = path.join(picturesDir, `${id}.${ext}`)
 
-  onProgress({ filePath: srcPath, status: 'copying' })
+  onProgress({ source: srcPath, status: 'copying' })
   try {
     await fs.copyFile(srcPath, destPath)
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: String(err) })
+    onProgress({ source: srcPath, status: 'error', error: String(err) })
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'thumbnail' })
+  onProgress({ source: srcPath, status: 'thumbnail' })
   let width = 0,
     height = 0,
     bytes = 0
@@ -72,12 +68,12 @@ export const ingestFile = async (
     height = meta.height
     bytes = meta.bytes
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: `Thumbnail failed: ${err}` })
+    onProgress({ source: srcPath, status: 'error', error: `Thumbnail failed: ${err}` })
     await fs.unlink(destPath).catch(() => undefined)
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'ocr' })
+  onProgress({ source: srcPath, status: 'ocr' })
   let text = ''
   try {
     text = (await runOcr(destPath)).text
@@ -86,7 +82,7 @@ export const ingestFile = async (
     console.warn(`[ingest] OCR failed for ${id}:`, err)
   }
 
-  onProgress({ filePath: srcPath, status: 'tagging' })
+  onProgress({ source: srcPath, status: 'tagging' })
   const title = titleFromOcr(text, path.basename(srcPath))
   const matches = extractTags(db, machineTagText(title, text))
 
@@ -101,5 +97,5 @@ export const ingestFile = async (
     applyMachineTags(db, id, matches)
   })()
 
-  onProgress({ filePath: srcPath, status: 'done', recipeId: id })
+  onProgress({ source: srcPath, status: 'done', recipeId: id })
 }

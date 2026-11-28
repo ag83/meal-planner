@@ -28,6 +28,8 @@ declare global {
         delete(id: string): Promise<void>
         pickFiles(): Promise<string[]>
         ingest(paths: string[]): Promise<void>
+        addFromUrl(url: string): Promise<void>
+        openSource(id: string): Promise<void>
         onProgress(cb: (p: IngestProgress) => void): () => void
       }
       tags: {

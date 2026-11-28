@@ -90,6 +90,8 @@ export const installApi = () => {
       delete: vi.fn(async () => undefined),
       pickFiles: vi.fn(async (): Promise<string[]> => []),
       ingest: vi.fn(async () => undefined),
+      addFromUrl: vi.fn(async () => undefined),
+      openSource: vi.fn(async () => undefined),
       onProgress: vi.fn((cb: (p: IngestProgress) => void) => {
         progress.emit = cb
         return () => undefined

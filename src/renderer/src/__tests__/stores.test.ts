@@ -85,6 +85,8 @@ describe('ipc facade', () => {
       recipes.delete('a'),
       recipes.pickFiles(),
       recipes.ingest(['p']),
+      recipes.addFromUrl('https://x.test/r'),
+      recipes.openSource('a'),
       tags.suggest('к', 3),
       tags.list('user'),
       tags.create({ label: 'a', kind: 'user' }),
@@ -102,5 +104,7 @@ describe('ipc facade', () => {
       for (const method of Object.values(group)) expect(method).toHaveBeenCalled()
     }
     expect(api.recipes.setTag).toHaveBeenCalledWith('a', 1, true)
+    expect(api.recipes.addFromUrl).toHaveBeenCalledWith('https://x.test/r')
+    expect(api.recipes.openSource).toHaveBeenCalledWith('a')
   })
 })

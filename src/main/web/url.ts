@@ -8,12 +8,12 @@ export const withScheme = (raw: string): string => {
   return SCHEME.test(trimmed) && !HOST_WITH_PORT.test(trimmed) ? trimmed : `https://${trimmed}`
 }
 
+export const isHttpUrl = (raw: string): boolean =>
+  URL.canParse(raw) && /^https?:$/.test(new URL(raw).protocol)
+
 export const parseHttpUrl = (raw: string): URL => {
-  const url = URL.canParse(raw) ? new URL(raw) : null
-  if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
-    throw new Error('Only http and https links are supported')
-  }
-  return url
+  if (!isHttpUrl(raw)) throw new Error('Only http and https links are supported')
+  return new URL(raw)
 }
 
 export const normalizeUrl = (raw: string): string => {
