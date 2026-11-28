@@ -108,12 +108,14 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 - **Don't import `better-sqlite3` or `sharp` in the renderer** — they're native modules and only work in main. The renderer will compile fine and crash at runtime.
 - **Don't use `file://` URLs** for images — main serves them through the custom protocol (`recipe-thumb://thumb/<id>`, `recipe-thumb://full/<id>`) so the renderer's strict CSP and origin rules don't fight you. Web images are downloaded into the vault, never hot-linked.
-- **Don't trust paths from the renderer**. Every IPC handler that takes a path validates it stays within the current vault root.
+- **Don't trust paths built from ids**. Handlers build vault file paths from a recipe id and its stored ext, and any path that is meant to point into the vault must be checked to stay within the current vault root. `recipes:ingest` (photos to copy in) and `vault:open` (the folder to open) take user-picked paths from outside the vault by design.
 - **`recipes.text` is machine output.** There is no recipe editing: the view is read-only apart from tags and Delete.
 - **Don't show alias surface forms in the UI.** The dropdown, the chips, the tag library — all display `tags.label`. Aliases are an implementation detail of matching. (See SPECS §3.4 FR-S2.)
 - **Don't write a second Russian normalizer.** Every code path that compares Russian text against the tag library must go through `src/main/tags/normalize.ts`. Duplicating the rules (a stemmer call here, a `ё→е` there) silently breaks recall.
 - **Don't assume a stem uniquely identifies a word.** `печень` (liver) and `печенье` (cookie) both stem to `печен`; `сладкий` and `сладкое` both to `сладк`. When a seed alias collides with a common word, move it to `exact_aliases` (matched verbatim) rather than deleting it.
-- **Schema v7 recreated the DB from scratch;** v2–v6 migrations no longer exist, their end state lives in `resources/seed-tags.yaml`. Retiring a built-in tag disables it, never deletes it. Картофель, Лук, Бекон, Петрушка, and Дрожжи are in the seed at explicit user request (see the header comment there).
+- **Schema v7 recreated the DB from scratch;** v2–v6 migrations no longer exist, their end state lives in `resources/seed-tags.yaml`. Retiring a built-in tag disables it (`tags.disabled = 1`), never deletes it; the matcher skips disabled tags as well as disabled aliases, so new adds and **Retag all** stop applying it. Картофель, Лук, Бекон, Петрушка, and Дрожжи are in the seed at explicit user request (see the header comment there).
+- **The legacy reset deletes only files the old database records.** A vault older than schema 7 loses its database and exactly the `pictures/<id>.<ext>` and `thumbs/<id>.webp` named by validated rows of its old `recipes` table (`vault/manager.ts`). Never empty or recurse into a vault folder: a vault in the home folder on a case-insensitive file system makes `pictures/` the user's own photo library.
+- **Rebuilding a table with `foreign_keys=ON` cascade-deletes its children.** `initDb` turns foreign keys on before migrations run, so a migration that drops and recreates `recipes` or `tags` (SQLite's rename-and-copy recipe) silently deletes every `recipe_tags` and `recipe_tag_suppressions` row through `ON DELETE CASCADE`. Prefer `ALTER TABLE`; otherwise turn foreign keys off outside the migration's transaction, where the pragma is a no-op.
 - **Don't re-add bare `перец`, bare `масло`, or a `Соль` tag to the seed.** All three were removed deliberately: unqualified `перец` means Чёрный перец (Болгарский перец requires `сладкий`/`болгарский`), unqualified `масло` matches nothing so it cannot swallow `оливковое масло`, and Соль appears in nearly every recipe so it carries no filtering value.
 - **Editing `resources/seed-tags.yaml` cannot remove anything from an existing vault.** The seed loader is additive by design, so deletions and alias re-assignments need a migration that disables the old `source='builtin'` rows. After a rules change, users must run **Retag all** in Settings for existing recipes to pick it up.
 - **Don't delete built-in tags or aliases on seed re-apply.** Only insert missing ones; respect `disabled` flags. User trust depends on this.
@@ -134,7 +136,7 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 - **Unit and e2e tests must be green before a PR is created.** `npm test -- --run` and `npm run test:e2e` run in the husky `pre-push` hook and block the push on any failure; run them yourself before opening a PR. Never bypass with `--no-verify`.
 - **E2E tests** live in `e2e/` and use Playwright's Electron API (`_electron.launch`) against the built app (`npm run test:e2e` builds first). Point them at a temp vault and temp `userData`, never the real one. Keep the suite to a few smoke flows.
-- **Never try the app out on a real vault or the real `userData`:** opening a vault older than schema 7 wipes it.
+- **Never try the app out on a real vault or the real `userData`:** opening a vault older than schema 7 deletes its database and the photos that database records.
 - No test touches the real network: web extraction runs on saved fixtures, the e2e URL flow on a local HTTP server.
 - `npm run coverage` runs Vitest with v8 coverage (report in `coverage/`, git-ignored).
 - **Project-wide coverage must be at least 70%** (statements, branches, functions, lines). Check the report before finishing; don't merge work that lowers it.
@@ -145,7 +147,7 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 - Schema change → append a migration to `MIGRATIONS` (the next one takes `user_version` 1 → 2; never edit an existing entry), bump `CURRENT_SCHEMA_VERSION`, leave `OLDEST_KEPT_SCHEMA_VERSION` alone (raising it deletes users' recipes), and write a test that runs old → new on a fixture vault. `vault.json` is only written when a vault is created or recreated, so the same change must also rewrite its `schemaVersion` for existing vaults once the migration succeeds; otherwise older builds will not refuse them.
 - New IPC handler → add to `shared/api.d.ts`, `preload/index.ts` and `lib/ipc.ts`, validate inputs, write a Vitest unit for the main-side handler.
-- New UI screen → add a route (under the `Layout` route in `App.tsx` for the tab bar), lazy-load it, follow the existing Tailwind + Radix patterns.
+- New UI screen → add a route (under the `Layout` route in `App.tsx` for the tab bar), lazy-load it, follow the existing Tailwind patterns.
 - Touching `tags/normalize.ts` → assume **every existing alias and recipe tag becomes stale**. Add a migration that re-normalizes `tag_aliases.lemma` and triggers a re-tag run, or leave the algorithm alone.
 - Adding to `resources/seed-tags.yaml` → add slug + canonical label + aliases (raw surface forms; the seed loader stems them). Pick a stable slug; aliases can change, slug cannot.
 
@@ -160,6 +162,5 @@ See [`src/main/ocr/CLAUDE.md`](src/main/ocr/CLAUDE.md) for the engine, pipeline 
 ## Gotchas found in Phase 2
 
 - `src/shared/api.d.ts` and `src/preload/index.d.ts` must both end with `export {}` to be treated as modules, making `declare global { interface Window { ... } }` a proper ambient augmentation.
-- The node tsconfig has no DOM lib, so `Window.electron` is not visible in the preload's `else` branch (non-`contextIsolation` fallback). One `@ts-expect-error` on that line is correct and intentional — do not remove it.
 - `@ts-expect-error` (unlike `@ts-ignore`) causes a compile error if the suppressed line has NO type error. Use `@ts-ignore` only to silence; use `@ts-expect-error` when you want TypeScript to enforce that the line IS erroneous.
 - **Do NOT import `@electron-toolkit/preload` in the preload script.** It is listed in `dependencies` and gets externalized by `externalizeDepsPlugin`, which means the bundled preload tries `require('@electron-toolkit/preload')` at runtime. In `sandbox: true` mode, `require` of npm packages fails silently inside a `try/catch`, leaving `window.api` undefined in the renderer. The preload only imports `contextBridge` and `ipcRenderer` from `'electron'` — both are always available as Electron built-ins.

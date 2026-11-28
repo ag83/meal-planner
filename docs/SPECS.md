@@ -49,11 +49,11 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 - **FR-V3**: If selected folder is empty → initialize layout (§5) and seed the tag library from `resources/seed-tags.yaml`.
 - **FR-V4**: If selected folder already contains the layout → adopt it; reconcile DB ↔ filesystem (see §3.7).
 - **FR-V5**: User can switch vaults via Settings. The button is disabled while recipes are being added.
-- **FR-V6**: A vault older than schema 7 is **recreated**: its database is deleted, `pictures/` and `thumbs/` are emptied, and a fresh seed is applied. No confirmation, no backup.
+- **FR-V6**: A vault older than schema 7 is **recreated**: the pictures and thumbnails its old database records (`pictures/<id>.<ext>`, `thumbs/<id>.webp`, for well-formed ids and image extensions only) are deleted, then the database with its `-wal`/`-shm`, and a fresh seed is applied. Any other file in the vault folders is left alone, and without a readable old database nothing is deleted from them. No confirmation, no backup.
 
 ### 3.2 Recipe ingestion
 
-- **FR-I1**: Recipes are added from the **Add** screen: (a) "Add from URL" (input + button), (b) "Add files" → native open dialog, (c) "Add folder" → every accepted image in the folder, recursive. There is no drag-and-drop.
+- **FR-I1**: Recipes are added from the **Add** screen: (a) "Add from URL" (input + button), (b) "Add files" → native open dialog, (c) "Add folder" → every accepted image in the folder, recursive, skipping subfolders it cannot read, folder links and anything inside the open vault; a folder without images says so. There is no drag-and-drop.
 - **FR-I2**: Accepted image formats: `jpg`, `jpeg`, `png`, `webp`. HEIC is not supported.
 - **FR-I3**: Photo pipeline per file (`type='ocr'`):
   1. Compute SHA-256 of the file bytes → report a duplicate if a recipe already has that hash.
@@ -109,7 +109,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 
 - **FR-T1**: Settings panel lists all canonical tags grouped by `kind`, with their aliases and recipe counts.
 - **FR-T2**: User can add a new canonical tag (label, kind) and add/remove aliases.
-- **FR-T3**: User can edit/disable a built-in tag or alias; built-in rows are never destroyed, only flagged disabled, so seed re-application on upgrade is non-destructive.
+- **FR-T3**: User can edit/disable a built-in tag or alias; built-in rows are never destroyed, only flagged disabled, so seed re-application on upgrade is non-destructive. A disabled tag is never matched, whatever the state of its aliases.
 - **FR-T4**: "Re-tag all recipes" action re-runs the matching pipeline (§7) against the stored title and text of every recipe, photo and web, using the current tag library; nothing is re-fetched or re-OCR'd.
 
 ### 3.7 Reconciliation (existing vault)
@@ -125,7 +125,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 - **Performance**: Search grid scroll @60fps with 5k recipes (virtualization is mandatory). Tag-combobox filter returns < 30 ms on 1k tags. Tag-filtered results return < 50 ms on 5k recipes.
 - **Offline**: everything except adding a recipe from a URL works with no network. OCR models are bundled.
 - **Privacy**: no telemetry. The app's only external requests are for the page and dish image of a URL the user adds.
-- **Security**: Electron with `contextIsolation: true`, `nodeIntegration: false`, strict CSP, `sandbox: true` for renderer. All FS and network access goes through preload-exposed IPC. Fetched pages are parsed, never executed; only http/https is fetched; web images are served from the vault through `recipe-thumb://`, never hot-linked.
+- **Security**: Electron with `contextIsolation: true`, `nodeIntegration: false`, strict CSP, `sandbox: true` for renderer. All FS and network access goes through preload-exposed IPC. Handlers build vault file paths from recipe ids and stored extensions; the only paths the renderer hands in are user-picked ones from outside the vault, by design: the photos for `recipes:ingest` and the folder for `vault:open`. Fetched pages are parsed, never executed; only http/https is fetched; web images are served from the vault through `recipe-thumb://`, never hot-linked.
 - **Portability**: vault is fully self-contained — copying the folder to another machine + pointing the app at it = full restore.
 - **Locale**: Russian-first (tag library, matching, OCR, recipe headings); UI copy is mostly English. OCR is Cyrillic-only; English appears in tag aliases when culturally appropriate.
 
@@ -248,7 +248,7 @@ The **same** function (`normalize.ts`) runs over: recipe text, the seed YAML's a
 Given the tokens of a recipe's title + text, each with its stem:
 
 1. Walk left to right, trying windows of 3, 2, then 1 tokens (multi-word aliases such as `"болгарск перец"`).
-2. For each window look up an enabled `exact` alias against the unstemmed words, then an enabled `stem` alias against the stems.
+2. For each window look up an enabled `exact` alias of an enabled tag against the unstemmed words, then an enabled `stem` alias of an enabled tag against the stems.
 3. The longest match wins and consumes its tokens, so a phrase never also fires the shorter aliases inside it.
 4. Aggregate occurrences per `tag_id`.
 5. Replace the recipe's `source='ocr'` rows with one row per matched tag, `confidence = count / maxCount` — _skipping_ any tag present in `recipe_tag_suppressions` for that recipe, and keeping user rows.
@@ -348,13 +348,13 @@ All FS / DB / OCR / stemming work happens in main. Renderer only renders.
 
 ## 9. Error handling & edge cases
 
-- **Unwritable vault** (permissions, drive unplugged) → modal explaining, button to pick another.
+- **Vault that cannot be opened** (permissions, drive unplugged, a newer schema or database version) → the reason is shown on the first-run screen or under "Switch vault…" in Settings, and the vault that was open stays open; a refused vault is not remembered for the next start.
 - **Picture file deleted externally** → `missing=1`, the recipe is hidden from Search.
 - **OCR worker crash** → only the photo it was reading fails OCR (FR-I5); the worker is replaced when needed.
 - **Duplicate import** (same SHA-256, or same web URL per FR-I7) → the item shows "Duplicate" with a link to the existing recipe.
-- **Unusable URL** (not http/https, HTTP error, not a web page, too large, timed out, no recipe text) → the item shows the reason; nothing is saved.
+- **Unusable URL** (not a valid web address, not http/https, site unreachable, HTTP error, not a web page, too large, timed out, too complex to read, no recipe text) → the item shows the reason; nothing is saved.
 - **Schema version newer than app** → refuse to open vault, prompt to update app.
-- **Tag with zero recipes** → still shown in Settings tag library; hidden from search dropdown only if recipe count is zero _and_ the tag is `source='builtin'` and `disabled=1`.
+- **Tag with zero recipes** → still shown in the Settings tag library and in the search dropdown. A disabled tag stays in the library but is hidden from the dropdown and never matched.
 - **Conflicting alias** (user tries to attach `помидор` to two different tags) → reject with explanation pointing to the existing owner.
 
 ---

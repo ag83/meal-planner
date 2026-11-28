@@ -107,9 +107,17 @@ migrated.
 - Opening a vault whose `vault.json.schemaVersion < 7`:
   1. delete `meal-planner.db` and its `-wal`/`-shm` (user decision: no
      data worth keeping; no backup copy);
-  2. empty `pictures/` and `thumbs/` (user decision: old photos are
-     already gone in practice; the vault starts truly empty, so nothing
-     is left orphaned on disk);
+  2. before that, delete only the files the old database records
+     (ruling R14, final review): read `id, ext` from its `recipes`
+     table, keep rows whose id matches `^[A-Za-z0-9_-]{12}$` and whose
+     ext is jpg, jpeg, png or webp, and unlink `pictures/<id>.<ext>` and
+     `thumbs/<id>.webp` when they are regular files. Never recurse, never
+     follow links. With no readable database (missing, corrupt, no
+     `recipes` table) nothing is deleted from `pictures/` or `thumbs/`.
+     A vault in the home folder on a case-insensitive file system makes
+     `pictures/` the user's own photo library, so emptying the folder is
+     not safe. The files go first, the database next, `vault.json` last,
+     so an interrupted reset is repeated in full;
   3. recreate the DB, seed, and rewrite `vault.json` with
      `schemaVersion: 7`.
      No confirm dialog.
@@ -314,7 +322,10 @@ Both types: title, tag chips, text, Delete (with confirm).
   duplicate by canonical, image failure is non-fatal, file cleanup on
   insert failure, tags written.
 - Unit: DB recreate on an old (schemaVersion 6) fixture vault — old DB
-  and `-wal`/`-shm` gone, `pictures/`/`thumbs/` emptied, fresh seed, `vault.json` at 7.
+  and `-wal`/`-shm` gone, exactly the recorded pictures and thumbnails
+  removed (rows only in the WAL included), foreign files such as
+  `IMG_20240101.jpg` and subfolders kept, nothing removed without a
+  readable database or for a traversal id, fresh seed, `vault.json` at 7.
 - Unit: photo title heuristic against the three OCR fixtures + filename
   fallback when OCR text is empty.
 - RTL: tab bar, Add screen, Search empty state, recipe view per type.
