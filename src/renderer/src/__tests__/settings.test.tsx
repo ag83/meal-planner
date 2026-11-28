@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import SettingsScreen from '../routes/settings'
+import { useIngestStore } from '../stores/useIngestStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
 import { aTag, aVault, installApi } from './helpers'
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   api = installApi().api
   api.tags.list.mockResolvedValue([aTag(), custom])
   useSettingsStore.setState({ theme: 'system', loaded: false })
+  useIngestStore.setState(useIngestStore.getInitialState(), true)
 })
 
 afterEach(cleanup)
@@ -59,6 +61,41 @@ describe('Settings screen', () => {
     await click('Switch vault…')
     expect(await screen.findByText('/new')).toBeTruthy()
     expect(api.tags.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('holds the vault switch until every add has finished', async () => {
+    const finishers: (() => void)[] = []
+    api.recipes.ingest.mockImplementation(
+      () => new Promise<undefined>((resolve) => finishers.push(() => resolve(undefined)))
+    )
+    await renderSettings()
+    const switcher = screen.getByRole<HTMLButtonElement>('button', { name: 'Switch vault…' })
+    const reason = (): HTMLElement | null => screen.queryByText('Wait until recipes finish adding.')
+    expect(switcher.disabled).toBe(false)
+    expect(reason()).toBeNull()
+
+    let adds!: Promise<void[]>
+    await act(async () => {
+      const { addFiles } = useIngestStore.getState()
+      adds = Promise.all([addFiles(['/in/a.jpg']), addFiles(['/in/b.jpg'])])
+    })
+    expect(switcher.disabled).toBe(true)
+    expect(reason()).toBeTruthy()
+    await userEvent.click(switcher)
+    expect(api.vault.pick).not.toHaveBeenCalled()
+
+    // The queued batch still has to run after the first one settles.
+    await act(async () => finishers[0]())
+    expect(switcher.disabled).toBe(true)
+
+    await act(async () => {
+      finishers[1]()
+      await adds
+    })
+    expect(switcher.disabled).toBe(false)
+    expect(reason()).toBeNull()
+    await userEvent.click(switcher)
+    expect(api.vault.pick).toHaveBeenCalled()
   })
 
   it('changes the theme', async () => {

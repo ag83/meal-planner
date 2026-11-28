@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 
 import type { Settings, TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
 import { tags, vault } from '../lib/ipc'
+import { useIngestStore } from '../stores/useIngestStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
 
 // ── Kind labels ───────────────────────────────────────────────────────────────
@@ -363,6 +364,8 @@ const AddTagForm = ({
 
 const SettingsScreen = (): React.JSX.Element => {
   const store = useSettingsStore()
+  // Switching closes the database an add is writing to, and sends queued batches to the new vault.
+  const adding = useIngestStore((s) => s.running)
 
   const [vaultPath, setVaultPath] = useState<string | null>(null)
   const [tagList, setTagList] = useState<TagWithAliases[]>([])
@@ -441,7 +444,7 @@ const SettingsScreen = (): React.JSX.Element => {
             ) : (
               <p className="mb-3 text-sm text-stone-400">No vault loaded</p>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => vault.openFolder()}
                 className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
@@ -449,6 +452,7 @@ const SettingsScreen = (): React.JSX.Element => {
                 Open folder
               </button>
               <button
+                disabled={adding}
                 onClick={async () => {
                   const info = await vault.pick()
                   if (info) {
@@ -459,10 +463,13 @@ const SettingsScreen = (): React.JSX.Element => {
                     setTagsLoading(false)
                   }
                 }}
-                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
+                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 Switch vault…
               </button>
+              {adding && (
+                <span className="text-xs text-stone-400">Wait until recipes finish adding.</span>
+              )}
             </div>
           </div>
         </section>
