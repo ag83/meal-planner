@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import SettingsScreen from '../routes/settings'
 import { useIngestStore } from '../stores/useIngestStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
-import { aTag, aVault, installApi } from './helpers'
+import { useTagFilterStore } from '../stores/useTagFilterStore'
+import { aSuggestion, aTag, aVault, installApi } from './helpers'
 
 let api: ReturnType<typeof installApi>['api']
 
@@ -25,6 +26,7 @@ beforeEach(() => {
   api.tags.list.mockResolvedValue([aTag(), custom])
   useSettingsStore.setState({ theme: 'system', loaded: false })
   useIngestStore.setState(useIngestStore.getInitialState(), true)
+  useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
 })
 
 afterEach(cleanup)
@@ -61,6 +63,56 @@ describe('Settings screen', () => {
     await click('Switch vault…')
     expect(await screen.findByText('/new')).toBeTruthy()
     expect(api.tags.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('says why a vault could not be opened, and keeps the current one', async () => {
+    api.vault.pick.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'vault:pick': Error: This vault was created with a newer version of Meal Planner (schema v9). Please update the app."
+      )
+    )
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This vault was created with a newer version of Meal Planner (schema v9). Please update the app.'
+    )
+    expect(screen.getByText('/vault')).toBeTruthy()
+
+    api.vault.pick.mockResolvedValueOnce(aVault('/new'))
+    await click('Switch vault…')
+    await screen.findByText('/new')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('forgets the progress rows and the tag filter of the old vault', async () => {
+    useIngestStore.setState({
+      items: [{ source: '/in/a.jpg', status: 'done', recipeId: 'r1', label: 'a.jpg' }]
+    })
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    api.vault.pick.mockResolvedValueOnce(aVault('/new'))
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    await screen.findByText('/new')
+    expect(useIngestStore.getState().items).toEqual([])
+    expect(useTagFilterStore.getState().selectedTags).toEqual([])
+  })
+
+  it('keeps the progress rows and the tag filter when the switch is cancelled', async () => {
+    useIngestStore.setState({
+      items: [{ source: '/in/a.jpg', status: 'done', recipeId: 'r1', label: 'a.jpg' }]
+    })
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    await waitFor(() => expect(api.vault.pick).toHaveBeenCalled())
+    expect(useIngestStore.getState().items).toHaveLength(1)
+    expect(useTagFilterStore.getState().selectedTags).toHaveLength(1)
   })
 
   it('holds the vault switch until every add has finished', async () => {

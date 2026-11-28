@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
 
 import type { Settings, TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
+import { errorMessage } from '../lib/errors'
 import { tags, vault } from '../lib/ipc'
 import { useIngestStore } from '../stores/useIngestStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
+import { useTagFilterStore } from '../stores/useTagFilterStore'
 
 // ── Kind labels ───────────────────────────────────────────────────────────────
 
@@ -368,6 +370,7 @@ const SettingsScreen = (): React.JSX.Element => {
   const adding = useIngestStore((s) => s.running)
 
   const [vaultPath, setVaultPath] = useState<string | null>(null)
+  const [vaultError, setVaultError] = useState<string | null>(null)
   const [tagList, setTagList] = useState<TagWithAliases[]>([])
   const [tagsLoading, setTagsLoading] = useState(true)
   const [retagging, setRetagging] = useState(false)
@@ -382,6 +385,23 @@ const SettingsScreen = (): React.JSX.Element => {
       setTagsLoading(false)
     })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSwitchVault = useCallback(async () => {
+    setVaultError(null)
+    try {
+      const info = await vault.pick()
+      if (!info) return
+      setVaultPath(info.path)
+      // Progress rows link to recipes, and the filter holds tag ids, of the vault just closed.
+      useIngestStore.getState().dismiss()
+      useTagFilterStore.getState().clear()
+      setTagsLoading(true)
+      setTagList(await tags.list())
+      setTagsLoading(false)
+    } catch (err) {
+      setVaultError(errorMessage(err))
+    }
+  }, [])
 
   const handleThemeChange = useCallback(
     async (theme: Settings['theme']) => {
@@ -453,16 +473,7 @@ const SettingsScreen = (): React.JSX.Element => {
               </button>
               <button
                 disabled={adding}
-                onClick={async () => {
-                  const info = await vault.pick()
-                  if (info) {
-                    setVaultPath(info.path)
-                    setTagsLoading(true)
-                    const refreshed = await tags.list()
-                    setTagList(refreshed)
-                    setTagsLoading(false)
-                  }
-                }}
+                onClick={handleSwitchVault}
                 className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 Switch vault…
@@ -471,6 +482,11 @@ const SettingsScreen = (): React.JSX.Element => {
                 <span className="text-xs text-stone-400">Wait until recipes finish adding.</span>
               )}
             </div>
+            {vaultError && (
+              <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
+                {vaultError}
+              </p>
+            )}
           </div>
         </section>
 
