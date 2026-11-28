@@ -1,12 +1,12 @@
 # CLAUDE.md
 
-Guidance for future Claude Code sessions working in this repo. Read `docs/SPECS.md` and `docs/IMPLEMENTATION_PLAN.md` for the full picture; this file is the quick orientation.
+Guidance for future Claude Code sessions working in this repo. Read `docs/SPECS.md` for the full picture (`docs/IMPLEMENTATION_PLAN.md` is the original v1 phase plan and is not kept current); this file is the quick orientation.
 
 ## What this is
 
-**Meal Planner** — a local-first Electron + React + Tailwind desktop app. Users add recipes as photos; the app OCRs them, **auto-extracts tags** from a curated Russian-first dictionary, and offers tag-based search via a multi-select combobox.
+**Meal Planner** — a local-first Electron + React + Tailwind desktop app. Users add recipes as photos (OCR'd in the app) or by web page URL (fetched and extracted in main); both are **auto-tagged** from a curated Russian-first dictionary and found by tag-based search via a multi-select combobox.
 
-No server, no accounts, no telemetry. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
+No server, no accounts, no telemetry; the app itself goes online only to fetch the page and dish image of a URL the user adds. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
 
 ## Boundaries
 
@@ -15,7 +15,7 @@ The renderer never touches `fs`, `path`, sqlite, or `child_process`. All side ef
 ## Conventions
 
 - **TypeScript everywhere**; no `.js` in `src/`.
-- **IPC handlers** live in `src/main/ipc/<domain>.ts`; mirror each type in `src/preload/api.d.ts`.
+- **IPC handlers** live in `src/main/ipc/<domain>.ts`; mirror each type in `src/shared/api.d.ts` and wire it in `src/preload/index.ts` and `src/renderer/src/lib/ipc.ts`.
 - **Electron practices**: follow the `electron-best-practices` skill (security defaults, typed IPC). Packaging is **`electron-builder`** (`build` block in `package.json`, native modules via `asarUnpack`); ignore the skill's Electron Forge advice.
 - **DB writes go through prepared statements**, wrapped in a transaction when touching > 1 row.
 - **Vault paths**: never persist absolute paths inside `recipes` rows — store the id/ext and reconstruct paths from the current vault root. (Survives folder-rename and OS-reinstall.)
@@ -38,7 +38,7 @@ Use the `caveman` skill (default `full` intensity) for all conversational replie
 ```
 
 - **Type** — one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
-- **Scope** — optional, the area touched. This repo's usual scopes: `ocr`, `tags`, `db`, `ipc`, `vault`, `ui`, `seed`.
+- **Scope** — optional, the area touched. This repo's usual scopes: `ocr`, `web`, `tags`, `db`, `ipc`, `vault`, `ui`, `seed`, `e2e`.
 - **Subject** — imperative mood, lower case, no trailing period, ≤ 72 chars.
 - **Body** — the _why_, not the what. Wrap at 72 columns.
 - **Breaking changes** — append `!` after the type/scope and add a `BREAKING CHANGE:` footer. A `schemaVersion` bump is always breaking.
@@ -61,10 +61,14 @@ BREAKING CHANGE: schemaVersion 1 → 2; older builds refuse the vault.
 
 ## Data flow cheatsheet
 
-1. User drops images on the gallery → renderer collects paths → `window.api.recipes.ingest(paths)`.
-2. Main ingestion pipeline: hash → dedupe → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/paddle/`: DB detection + layout regions → XY-cut reading order → per-line CTC recognition → `assembleBlocks` → `ocr/blocks.ts` → `ocr/postprocess.ts` de-hyphenates) → **`tags/matcher.ts` extracts tag IDs** → INSERT `recipes` + `recipe_tags` → emit `ingest:progress`.
-3. Renderer listens for `ingest:progress`, `vault:changed`, `tags:changed` to refresh the relevant stores.
-4. Search: user types in the `TagCombobox` → IPC `tags.suggest(prefix)` returns canonical tags (label only, never aliases) → user picks tags → `useTagFilterStore` holds selected IDs → IPC `recipes.filterByTags(ids, mode)` returns the filtered gallery. **AND is the default** mode; OR is a toggle.
+Tabs are **Search** (default) · **Add** · **Settings** (`routes/layout.tsx`); `/first-run` has none.
+
+1. Recipes are added from the Add tab only (drag-and-drop was removed on purpose). "Add files" / "Add folder" → `recipes.pickFiles()` / `recipes.pickFolder()` (recursive) → `recipes.ingest(paths)`. "Add from URL" → `recipes.addFromUrl(url)`.
+2. Photo path (`ingest/pipeline.ts`): hash → dedupe on `sha256` → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/paddle/`: DB detection + layout regions → XY-cut reading order → per-line CTC recognition → `assembleBlocks` → `ocr/blocks.ts` → `ocr/postprocess.ts` de-hyphenates) → title (`ocr/title.ts`) → **`tags/matcher.ts` extracts tag IDs** → INSERT `recipes` (`type='ocr'`) + `recipe_tags`.
+3. Web path (`web/save.ts`): `web/fetch.ts` (through `web/electronFetcher.ts`) → `web/extract.ts` (JSON-LD → microdata → Readability) → one dish image saved into the vault (failure is non-fatal) → the same `extractTags` → INSERT `recipes` (`type='web'`) + `recipe_tags`.
+4. Both paths emit `ingest:progress`, keyed by `source` (file path or URL). `useIngestStore` subscribes on the first add and stays subscribed, runs photo batches one at a time, and reloads `useRecipesStore` after each add.
+5. Search: user types in the `TagCombobox` → IPC `tags.suggest(prefix)` returns canonical tags (label only, never aliases) → user picks tags → `useTagFilterStore` holds selected IDs → IPC `recipes.filterByTags(ids, mode)` returns the matching recipes. **AND is the default** mode; OR is a toggle.
+6. `/recipe/:id` is read-only apart from tag chips and Delete. "Open original" calls `recipes.openSource(id)`: main looks the URL up itself and re-checks that it is http/https.
 
 ## Tag search
 
@@ -74,41 +78,64 @@ See [`src/main/tags/CLAUDE.md`](src/main/tags/CLAUDE.md) for the tag model, norm
 
 ```
 <vault>/meal-planner.db        # SQLite (with -wal/-shm in WAL mode)
-<vault>/pictures/<id>.<ext>    # originals (id = nanoid(12))
+<vault>/pictures/<id>.<ext>    # photo originals and web dish images
 <vault>/thumbs/<id>.webp       # 512px webp thumbs
 <vault>/vault.json             # { schemaVersion, createdAt, appVersion }
 ```
 
-The `vault.json` `schemaVersion` is the source of truth for migrations — bump it in `main/db/migrations.ts` when you change the schema.
+`<id>` is 12 base64url characters (`services/id.ts`).
+
+There are two version numbers, and **schema 7 = `user_version` 1**:
+
+- `vault.json` `schemaVersion` — `CURRENT_SCHEMA_VERSION` in `vault/manager.ts`, now **7**. It gates opening: a newer vault is refused; a vault older than `OLDEST_KEPT_SCHEMA_VERSION` (7) has **its database, `pictures/` contents and `thumbs/` contents deleted** and is recreated, with no dialog and no backup.
+- SQLite `PRAGMA user_version` — how many entries of `MIGRATIONS` (`db/migrations.ts`) have run, now **1**: entry 0 creates the whole schema.
 
 ## Schema cheatsheet (SPECS §6)
 
-- `recipes` — one row per recipe; holds `ocr_text` (display + v2), `sha256` (dedupe), and metadata.
+- `recipes` — one row per recipe, `type` ∈ `ocr | web`.
+  - Unique: `sha256` (photos) and `source_url` (web, normalised). `CHECK`s require `source_url` for `web`, and `sha256` + `ext` for `ocr`.
+  - `ext` is NULL for a web recipe without an image (`width`/`height`/`bytes` are then 0): `recipe-thumb://full/<id>` answers 404, `reconcile` skips the row, the card shows the title.
+  - `title` (photo: first meaningful OCR line, else the file name; web: from the page, may be NULL) and `text` (machine text: OCR output, or the recipe taken from the page) are what tagging and Retag all read.
+  - `ingredients` / `steps` — JSON `string[]`, filled only from a page's structured data; either may be NULL. A web recipe has `text` with or without them.
 - `tags` — canonical concepts. `label` is the UI text. `kind` ∈ `ingredient | dish_type | cuisine | user`. `source` ∈ `builtin | user`. Built-in rows are flagged `disabled`, never deleted.
 - `tag_aliases` — every recognized form (already stemmed) that resolves to a tag. `is_primary=1` for the one that matches the canonical label. Multi-word aliases stored as space-joined stems. `match_mode` ∈ `stem | exact`; `exact` rows are matched against the raw normalized surface (no stemming) and exist for words the stemmer collapses onto a homonym.
-- `recipe_tags` — M:N. `source` ∈ `ocr | user`. `confidence` is normalized occurrence weight at ingest (1.0 for user-set).
-- `recipe_tag_suppressions` — per-recipe "don't re-add this OCR tag on re-OCR." Written when a user removes an OCR-extracted chip.
+- `recipe_tags` — M:N. `source` ∈ `ocr | user`; `ocr` means machine-extracted, web recipes included. `confidence` is normalized occurrence weight at ingest (1.0 for user-set).
+- `recipe_tag_suppressions` — per-recipe "don't re-add this machine tag on Retag all." Written when a user removes a machine-extracted chip.
 
 Seed re-application on upgrade is **strictly additive**: insert missing built-in slugs/aliases; never overwrite, delete, or re-enable user-disabled rows.
 
 ## Common pitfalls to avoid
 
 - **Don't import `better-sqlite3` or `sharp` in the renderer** — they're native modules and only work in main. The renderer will compile fine and crash at runtime.
-- **Don't use `file://` URLs** for thumbnails — register a custom protocol (`recipe-thumb://<id>`) in main so the renderer's strict CSP and origin rules don't fight you.
+- **Don't use `file://` URLs** for images — main serves them through the custom protocol (`recipe-thumb://thumb/<id>`, `recipe-thumb://full/<id>`) so the renderer's strict CSP and origin rules don't fight you. Web images are downloaded into the vault, never hot-linked.
 - **Don't trust paths from the renderer**. Every IPC handler that takes a path validates it stays within the current vault root.
-- **Don't store user OCR-text edits as part of `ocr_text`** if you want "Re-run OCR" to be non-destructive — keep `ocr_text` (machine) separate from `notes` (human). Current schema follows this.
+- **`recipes.text` is machine output.** There is no recipe editing: the view is read-only apart from tags and Delete.
 - **Don't show alias surface forms in the UI.** The dropdown, the chips, the tag library — all display `tags.label`. Aliases are an implementation detail of matching. (See SPECS §3.4 FR-S2.)
 - **Don't write a second Russian normalizer.** Every code path that compares Russian text against the tag library must go through `src/main/tags/normalize.ts`. Duplicating the rules (a stemmer call here, a `ё→е` there) silently breaks recall.
 - **Don't assume a stem uniquely identifies a word.** `печень` (liver) and `печенье` (cookie) both stem to `печен`; `сладкий` and `сладкое` both to `сладк`. When a seed alias collides with a common word, move it to `exact_aliases` (matched verbatim) rather than deleting it.
-- **Migration v6 hard-deletes 13 builtin ingredient tags** (`garlic, carrot, tomato_paste, beet, fish, butter, oil, flour, sugar, rice, pasta, bread, dill`) instead of disabling them — a deliberate, one-off exception to the disable-don't-delete rule below, made at explicit user request with full awareness it destroys `recipe_tags` history for those tags on existing vaults. Картофель, Лук, Бекон, Петрушка, and Дрожжи were on the original candidate list too but were kept at explicit user request (across two rounds of follow-up) despite not being part of the curated 55-word list. Don't treat any of this as a new default: every other retirement (Соль, Соус, Чёрный перец, and any future one) should still disable, not delete.
-- **Don't re-add bare `перец`, bare `масло`, or a `Соль` tag to the seed.** All three were removed deliberately: unqualified `перец` means Чёрный перец (Болгарский перец requires `сладкий`/`болгарский`), unqualified `масло` matches nothing so it cannot swallow `оливковое масло`, and Соль appears in nearly every recipe so it carries no filtering value. See migration v3.
+- **Schema v7 recreated the DB from scratch;** v2–v6 migrations no longer exist, their end state lives in `resources/seed-tags.yaml`. Retiring a built-in tag disables it, never deletes it. Картофель, Лук, Бекон, Петрушка, and Дрожжи are in the seed at explicit user request (see the header comment there).
+- **Don't re-add bare `перец`, bare `масло`, or a `Соль` tag to the seed.** All three were removed deliberately: unqualified `перец` means Чёрный перец (Болгарский перец requires `сладкий`/`болгарский`), unqualified `масло` matches nothing so it cannot swallow `оливковое масло`, and Соль appears in nearly every recipe so it carries no filtering value.
 - **Editing `resources/seed-tags.yaml` cannot remove anything from an existing vault.** The seed loader is additive by design, so deletions and alias re-assignments need a migration that disables the old `source='builtin'` rows. After a rules change, users must run **Retag all** in Settings for existing recipes to pick it up.
 - **Don't delete built-in tags or aliases on seed re-apply.** Only insert missing ones; respect `disabled` flags. User trust depends on this.
+- **Don't hand `sharp` the path of a file that may need deleting.** Read it into a Buffer first (`services/thumbnailer.ts`, `ocr/paddle/image.ts`): libvips keeps files open, and Windows then refuses to delete them.
+- **Don't let the vault switch during an add** — the database being written to closes, and queued photo batches land in the new vault. Settings disables "Switch vault…" while `useIngestStore.running`; the guard is renderer-only, so any new way to switch needs it too.
+
+### Web recipes
+
+- **Don't fetch with `net.fetch`.** Its response reports a wrong `url`, and a redirected recipe is deduplicated by the address the redirect ends on. `web/electronFetcher.ts` is built on `net.request` (GET only). Unit tests fake Electron, so only the e2e redirect flow proves this for real.
+- **URLs from the user and from pages are untrusted.** `web/fetch.ts` refuses anything but http/https before the fetcher runs, and caps time (20 s), page size (5 MB) and image size (15 MB). No site JavaScript runs.
+- **Dedupe rule** (`web/save.ts`): the normalised input URL is looked up before fetching. The stored `source_url` is the page's canonical link when it is on the same host (ignoring `www.`) and is not the front page, otherwise the normalised final URL. Before saving, both the final URL and the one to be stored are looked up, and a lost insert race also reports `duplicate`. `normalizeUrl` (`web/url.ts`) drops the fragment, tracking params and trailing slashes but keeps the rest of the query as is (it can be the recipe id, or percent-encoded windows-1251). The page is fetched from the input URL, not the normalised one.
+- **Parse pages with `parseDocument` (`web/text.ts`).** linkedom keeps attribute names as written (React writes `itemProp`), so it lowercases `item*` names — in place, because remove-and-re-add is quadratic.
+- **Readability mutates the DOM — parse a fresh document for it.** It also needs a complete `<html>`/`<body>` skeleton, which linkedom does not add (`parseUnderHtml`, `gatherIntoBody`), and the element, node and depth limits in `web/extract.ts`, because it runs on the main process.
+- **Page markup can be hostile.** Walk text with an explicit stack (deep nesting overflows recursion) and keep regexes and DOM loops linear.
+- **Web fixtures are raw page bytes, two of them windows-1251** (`web/__tests__/fixtures/*.html`) — keep them `-text` in `.gitattributes` and listed in `.prettierignore`.
 
 ## Testing
 
 - **Unit and e2e tests must be green before a PR is created.** `npm test -- --run` and `npm run test:e2e` run in the husky `pre-push` hook and block the push on any failure; run them yourself before opening a PR. Never bypass with `--no-verify`.
 - **E2E tests** live in `e2e/` and use Playwright's Electron API (`_electron.launch`) against the built app (`npm run test:e2e` builds first). Point them at a temp vault and temp `userData`, never the real one. Keep the suite to a few smoke flows.
+- **Never try the app out on a real vault or the real `userData`:** opening a vault older than schema 7 wipes it.
+- No test touches the real network: web extraction runs on saved fixtures, the e2e URL flow on a local HTTP server.
 - `npm run coverage` runs Vitest with v8 coverage (report in `coverage/`, git-ignored).
 - **Project-wide coverage must be at least 70%** (statements, branches, functions, lines). Check the report before finishing; don't merge work that lowers it.
 - Renderer components, routes and stores are tested with **React Testing Library** (`@testing-library/react`, `user-event`). Opt each file into jsdom with a `// @vitest-environment jsdom` docblock; main-process tests stay on the default node environment.
@@ -116,9 +143,9 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 ## When making changes
 
-- Schema change → bump `schemaVersion` in `vault.json`, add a migration, write a test that runs old → new on a fixture vault.
-- New IPC handler → add to `preload/api.d.ts`, validate inputs, write a Vitest unit for the main-side handler.
-- New UI screen → add a route, lazy-load it, follow the existing Tailwind + Radix patterns.
+- Schema change → append a migration to `MIGRATIONS` (the next one takes `user_version` 1 → 2; never edit an existing entry), bump `CURRENT_SCHEMA_VERSION`, leave `OLDEST_KEPT_SCHEMA_VERSION` alone (raising it deletes users' recipes), and write a test that runs old → new on a fixture vault. `vault.json` is only written when a vault is created or recreated, so the same change must also rewrite its `schemaVersion` for existing vaults once the migration succeeds; otherwise older builds will not refuse them.
+- New IPC handler → add to `shared/api.d.ts`, `preload/index.ts` and `lib/ipc.ts`, validate inputs, write a Vitest unit for the main-side handler.
+- New UI screen → add a route (under the `Layout` route in `App.tsx` for the tab bar), lazy-load it, follow the existing Tailwind + Radix patterns.
 - Touching `tags/normalize.ts` → assume **every existing alias and recipe tag becomes stale**. Add a migration that re-normalizes `tag_aliases.lemma` and triggers a re-tag run, or leave the algorithm alone.
 - Adding to `resources/seed-tags.yaml` → add slug + canonical label + aliases (raw surface forms; the seed loader stems them). Pick a stable slug; aliases can change, slug cannot.
 

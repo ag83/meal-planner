@@ -4,7 +4,7 @@ type Migration = (db: Database.Database) => void
 
 // Each entry migrates from version N to N+1.
 // Never edit existing entries — append new ones.
-// Vaults older than schema v7 never get here: vault/manager.ts recreates them.
+// Entry 0 was rewritten for vault schema v7 (user_version 1): vault/manager.ts deletes older DBs.
 const MIGRATIONS: Migration[] = [
   // v0 → v1: the whole schema
   (db) => {
