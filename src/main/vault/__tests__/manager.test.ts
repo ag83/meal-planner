@@ -301,6 +301,20 @@ describe('vaultManager', () => {
     expect(vaultManager.getCurrent()?.path).toBe(other)
   })
 
+  it('stops the reset, keeping the database, when a recorded file cannot be inspected', async () => {
+    await writeLegacyVault({ schemaVersion: 6 })
+    const lstat = vi
+      .spyOn(fs, 'lstat')
+      .mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }))
+
+    await expect(vaultManager.open(at())).rejects.toThrow('EACCES')
+    lstat.mockRestore()
+
+    await expectRecordedFiles(true)
+    await expect(exists('meal-planner.db')).resolves.toBe(true)
+    await expect(readVaultJson()).resolves.toEqual({ schemaVersion: 6 })
+  })
+
   it('repeats a reset that was interrupted, because the database and vault.json go last', async () => {
     await writeLegacyVault({ schemaVersion: 6 })
     const locked = `${RECORDED[1].id}.webp`
