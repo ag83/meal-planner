@@ -6,6 +6,7 @@ import type { IngestProgress } from '../../shared/types'
 import { getDb } from '../db/connection'
 import { ingestFile } from '../ingest/pipeline'
 import { OCR_LANG, runOcr } from '../ocr/worker'
+import { applyMachineTags } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
 import { vaultManager } from '../vault/manager'
 
@@ -161,16 +162,7 @@ export const registerRecipeHandlers = (): void => {
         Date.now(),
         id
       )
-      db.prepare("DELETE FROM recipe_tags WHERE recipe_id=? AND source='ocr'").run(id)
-      const insert = db.prepare(
-        "INSERT OR IGNORE INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,?,'ocr')"
-      )
-      const suppressed = db.prepare(
-        'SELECT 1 FROM recipe_tag_suppressions WHERE recipe_id=? AND tag_id=?'
-      )
-      for (const { tagId, confidence: conf } of matches) {
-        if (!suppressed.get(id, tagId)) insert.run(id, tagId, conf)
-      }
+      applyMachineTags(db, id, matches)
     })()
   })
 
