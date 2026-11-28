@@ -3,8 +3,10 @@ import fs from 'fs/promises'
 import path from 'path'
 
 import type { IngestProgress } from '../../shared/types'
+import { isUniqueViolation } from '../db/errors'
 import { titleFromOcr } from '../ocr/title'
 import { runOcr } from '../ocr/worker'
+import { removeFiles } from '../services/files'
 import { hashFile } from '../services/hasher'
 import { generateId } from '../services/id'
 import { makeThumbnail } from '../services/thumbnailer'
@@ -37,9 +39,8 @@ export const ingestFile = async (
     return
   }
 
-  const dup = db
-    .prepare<[string], { id: string }>('SELECT id FROM recipes WHERE sha256 = ?')
-    .get(sha256)
+  const findByHash = db.prepare<[string], { id: string }>('SELECT id FROM recipes WHERE sha256 = ?')
+  const dup = findByHash.get(sha256)
   if (dup) {
     onProgress({ source: srcPath, status: 'duplicate', recipeId: dup.id })
     return
@@ -83,19 +84,32 @@ export const ingestFile = async (
   }
 
   onProgress({ source: srcPath, status: 'tagging' })
-  const title = titleFromOcr(text, path.basename(srcPath))
-  const matches = extractTags(db, machineTagText(title, text))
-
-  const now = Date.now()
-  db.transaction(() => {
-    db.prepare(
+  try {
+    const title = titleFromOcr(text, path.basename(srcPath))
+    const matches = extractTags(db, machineTagText(title, text))
+    const now = Date.now()
+    db.transaction(() => {
+      db.prepare(
+        `
+        INSERT INTO recipes (id, type, sha256, ext, width, height, bytes, title, text, created_at, updated_at)
+        VALUES (@id, 'ocr', @sha256, @ext, @width, @height, @bytes, @title, @text, @now, @now)
       `
-      INSERT INTO recipes (id, type, sha256, ext, width, height, bytes, title, text, created_at, updated_at)
-      VALUES (@id, 'ocr', @sha256, @ext, @width, @height, @bytes, @title, @text, @now, @now)
-    `
-    ).run({ id, sha256, ext, width, height, bytes, title, text, now })
-    applyMachineTags(db, id, matches)
-  })()
+      ).run({ id, sha256, ext, width, height, bytes, title, text, now })
+      applyMachineTags(db, id, matches)
+    })()
+  } catch (err) {
+    await removeFiles([destPath, path.join(thumbsDir, `${id}.webp`)])
+    // The same photo can be stored by someone else while this copy is being read.
+    const winner = isUniqueViolation(err) ? findByHash.get(sha256) : undefined
+    if (winner) {
+      onProgress({ source: srcPath, status: 'duplicate', recipeId: winner.id })
+    } else {
+      const error = err instanceof Error ? err.message : String(err)
+      onProgress({ source: srcPath, status: 'error', error })
+    }
+    return
+  }
 
+  // Outside the try: a failing listener must not remove the files of a stored recipe.
   onProgress({ source: srcPath, status: 'done', recipeId: id })
 }

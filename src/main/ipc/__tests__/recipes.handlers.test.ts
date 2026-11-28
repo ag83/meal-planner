@@ -415,6 +415,40 @@ describe('recipe handlers', () => {
     expect(electronModule.shell.openExternal).not.toHaveBeenCalled()
   })
 
+  it('carries on with the batch when one photo cannot be stored', async () => {
+    const photos = await Promise.all(
+      ['#111', '#eee'].map(async (background, i) => {
+        const file = path.join(root, `batch-${i}.png`)
+        await sharp({ create: { width: 20, height: 10, channels: 3, background } })
+          .png()
+          .toFile(file)
+        return file
+      })
+    )
+    vi.mocked(runOcr)
+      .mockResolvedValueOnce({ text: 'отказ', confidence: 90 })
+      .mockResolvedValue({ text: 'курица', confidence: 90 })
+    getDb().exec(
+      `CREATE TRIGGER refuse BEFORE INSERT ON recipes WHEN NEW.text = 'отказ'
+       BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    sentToRenderer.mockClear()
+
+    try {
+      await expect(invoke('recipes:ingest', photos)).resolves.toBeUndefined()
+    } finally {
+      getDb().exec('DROP TRIGGER refuse')
+    }
+
+    const finished = sentToRenderer.mock.calls
+      .map(([, p]) => p as IngestProgress)
+      .filter((p) => p.status === 'done' || p.status === 'error')
+    expect(finished.map((p) => [p.source, p.status])).toEqual([
+      [photos[0], 'error'],
+      [photos[1], 'done']
+    ])
+  })
+
   it('ingests files and reports progress to the window', async () => {
     const source = path.join(root, 'photo.png')
     await sharp({ create: { width: 20, height: 10, channels: 3, background: '#fff' } })

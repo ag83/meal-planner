@@ -67,6 +67,19 @@ describe('prepareImage', () => {
     expect({ width: image.width, height: image.height }).toEqual({ width: 50, height: 100 })
   })
 
+  it('lets go of the file, so a stored photo can be deleted', async () => {
+    const file = path.join(dir, 'held.webp')
+    await sharp({ create: { width: 40, height: 20, channels: 3, background: '#fff' } })
+      .webp()
+      .toFile(file)
+    // The default, set explicitly: with the cache on, libvips keeps a WebP it opened by path.
+    sharp.cache(true)
+
+    await prepareImage(file)
+
+    expect(() => fs.rmSync(file)).not.toThrow()
+  })
+
   it('levels a page photographed 3 degrees clockwise', async () => {
     const file = path.join(dir, 'tilted.png')
     fs.writeFileSync(file, await textLikeBars(400, 300, 3))
