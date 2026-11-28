@@ -105,9 +105,8 @@ migrated.
   fresh seed reproduces the current dictionary.
 - `CURRENT_SCHEMA_VERSION` in `vault/manager.ts` → **7**.
 - Opening a vault whose `vault.json.schemaVersion < 7`:
-  1. rename `meal-planner.db` → `meal-planner.db.bak` (overwriting an
-     older `.bak`) and delete `-wal`/`-shm` — _my call_: a cheap safety
-     net in case an old backup folder is opened by mistake;
+  1. delete `meal-planner.db` and its `-wal`/`-shm` (user decision: no
+     data worth keeping; no backup copy);
   2. empty `pictures/` and `thumbs/` (user decision: old photos are
      already gone in practice; the vault starts truly empty, so nothing
      is left orphaned on disk);
@@ -314,8 +313,8 @@ Both types: title, tag chips, text, Delete (with confirm).
 - Unit: web save handler with `net.fetch` stubbed — duplicate by URL,
   duplicate by canonical, image failure is non-fatal, file cleanup on
   insert failure, tags written.
-- Unit: DB recreate on an old (schemaVersion 6) fixture vault — `.bak`
-  written, `pictures/`/`thumbs/` emptied, fresh seed, `vault.json` at 7.
+- Unit: DB recreate on an old (schemaVersion 6) fixture vault — old DB
+  and `-wal`/`-shm` gone, `pictures/`/`thumbs/` emptied, fresh seed, `vault.json` at 7.
 - Unit: photo title heuristic against the three OCR fixtures + filename
   fallback when OCR text is empty.
 - RTL: tab bar, Add screen, Search empty state, recipe view per type.
