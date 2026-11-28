@@ -78,9 +78,12 @@ describe('normalizeUrl', () => {
     }
   )
 
-  it.each(['', '   ', 'https://', 'not a link'])('rejects unparsable input "%s"', (url) => {
-    expect(() => normalizeUrl(url)).toThrow(REJECTION)
-  })
+  it.each(['', '   ', 'https://', 'not a link', 'https://exa mple.com/a'])(
+    'rejects unparsable input "%s" as no web address',
+    (url) => {
+      expect(() => normalizeUrl(url)).toThrow('This is not a valid web address')
+    }
+  )
 })
 
 describe('withScheme', () => {

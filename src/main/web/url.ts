@@ -12,8 +12,10 @@ export const isHttpUrl = (raw: string): boolean =>
   URL.canParse(raw) && /^https?:$/.test(new URL(raw).protocol)
 
 export const parseHttpUrl = (raw: string): URL => {
-  if (!isHttpUrl(raw)) throw new Error('Only http and https links are supported')
-  return new URL(raw)
+  if (!URL.canParse(raw)) throw new Error('This is not a valid web address')
+  const url = new URL(raw)
+  if (!/^https?:$/.test(url.protocol)) throw new Error('Only http and https links are supported')
+  return url
 }
 
 export const normalizeUrl = (raw: string): string => {

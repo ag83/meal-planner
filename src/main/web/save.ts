@@ -42,6 +42,14 @@ const acceptedCanonical = (canonicalUrl: string | null, finalUrl: string): strin
   }
 }
 
+// Chromium's network codes (net::ERR_NAME_NOT_RESOLVED and the like) mean nothing to a reader.
+const readableError = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.startsWith('net::ERR_')
+    ? 'Could not reach the site. Check the address and your connection.'
+    : message
+}
+
 const findBySourceUrl = (db: Database.Database, ...urls: string[]): string | undefined => {
   const select = db.prepare<[string], { id: string }>('SELECT id FROM recipes WHERE source_url = ?')
   for (const url of urls) {
@@ -144,7 +152,7 @@ export const saveWebRecipe = async (
     const winner =
       sourceUrl && isUniqueViolation(error) ? findBySourceUrl(db, sourceUrl) : undefined
     if (winner) return report('duplicate', { recipeId: winner })
-    return report('error', { error: error instanceof Error ? error.message : String(error) })
+    return report('error', { error: readableError(error) })
   }
 
   // Outside the try: a failing listener must not remove the files of a stored recipe.

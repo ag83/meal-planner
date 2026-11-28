@@ -112,17 +112,16 @@ describe('fetchPage', () => {
     })
   })
 
-  it.each(['file:///C:/secret.txt', 'ftp://example.com/a', 'recipe'])(
-    'rejects %s without calling the fetcher',
-    async (url) => {
-      const fetcher = vi.fn<Fetcher>()
+  it.each([
+    ['file:///C:/secret.txt', 'Only http and https links are supported'],
+    ['ftp://example.com/a', 'Only http and https links are supported'],
+    ['recipe', 'This is not a valid web address']
+  ])('rejects %s without calling the fetcher', async (url, error) => {
+    const fetcher = vi.fn<Fetcher>()
 
-      await expect(fetchPage(url, fetcher)).rejects.toThrow(
-        'Only http and https links are supported'
-      )
-      expect(fetcher).not.toHaveBeenCalled()
-    }
-  )
+    await expect(fetchPage(url, fetcher)).rejects.toThrow(error)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
 
   it('throws on non-2xx', async () => {
     const fetcher = stubFetcher(respond('missing', 'text/html', { status: 404 }))

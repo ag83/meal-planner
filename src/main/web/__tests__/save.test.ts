@@ -375,19 +375,19 @@ describe('saveWebRecipe', () => {
     expect(row).toHaveProperty('bytes', stored.length)
   })
 
-  it.each(['ftp://x.test/a', 'javascript:alert(1)', '   '])(
-    'reports an error for the link "%s" without fetching',
-    async (url) => {
-      const fetcher = siteFetcher()
+  it.each([
+    ['ftp://x.test/a', 'Only http and https links are supported'],
+    ['javascript:alert(1)', 'Only http and https links are supported'],
+    ['   ', 'This is not a valid web address'],
+    ['exa mple.com/shchi', 'This is not a valid web address']
+  ])('reports an error for the link "%s" without fetching', async (url, error) => {
+    const fetcher = siteFetcher()
 
-      const events = await save(url, fetcher)
+    const events = await save(url, fetcher)
 
-      expect(events).toEqual([
-        { source: url, status: 'error', error: 'Only http and https links are supported' }
-      ])
-      expect(fetcher).not.toHaveBeenCalled()
-    }
-  )
+    expect(events).toEqual([{ source: url, status: 'error', error }])
+    expect(fetcher).not.toHaveBeenCalled()
+  })
 
   it.each([
     [
@@ -398,7 +398,12 @@ describe('saveWebRecipe', () => {
     [
       'a rejected fetch',
       () => Promise.reject(new Error('net::ERR_NAME_NOT_RESOLVED')),
-      'net::ERR_NAME_NOT_RESOLVED'
+      'Could not reach the site. Check the address and your connection.'
+    ],
+    [
+      'a dropped connection',
+      () => Promise.reject(new Error('net::ERR_CONNECTION_RESET')),
+      'Could not reach the site. Check the address and your connection.'
     ],
     [
       'a page without a recipe',
