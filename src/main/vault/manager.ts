@@ -172,7 +172,7 @@ class VaultManager {
   }
 
   private async persistConfig(vaultPath: string): Promise<void> {
-    const config: AppConfig = { vaultPath }
+    const config: AppConfig = { ...(await this.readConfig()), vaultPath }
     await fs.writeFile(this.configPath(), JSON.stringify(config, null, 2))
   }
 }

@@ -378,6 +378,16 @@ describe('vaultManager', () => {
     await expect(vaultManager.loadFromConfig()).resolves.toMatchObject({ path: other })
   })
 
+  it('keeps the other settings in config.json when remembering a vault', async () => {
+    await fs.writeFile(path.join(root, 'config.json'), JSON.stringify({ theme: 'dark' }))
+
+    await vaultManager.open(at())
+
+    await expect(
+      fs.readFile(path.join(root, 'config.json'), 'utf-8').then(JSON.parse)
+    ).resolves.toEqual({ theme: 'dark', vaultPath: at() })
+  })
+
   it('surfaces a corrupt vault.json', async () => {
     await fs.writeFile(path.join(root, 'vault.json'), '{nope')
     await expect(vaultManager.open(root)).rejects.toThrow()
