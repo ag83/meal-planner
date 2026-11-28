@@ -218,7 +218,8 @@ describe('pages too complex for readability', () => {
 
   it.each([
     ['markup nested too deeply', `${'<div>'.repeat(1000)}дно`],
-    ['too many elements', crowded]
+    ['too many elements', crowded],
+    ['too many text and comment nodes', `<div>${'a<!---->'.repeat(60_000)}</div>`]
   ])(
     'gives up quickly on %s',
     (_case, body) => {

@@ -21,8 +21,9 @@ const READABILITY_OPTIONS = {
   linkDensityModifier: 0.1
 }
 // Readability's cost grows much faster than the page, and it runs on the main process. Saved recipe
-// pages reach about 5000 elements, 32 levels deep.
+// pages reach about 5000 elements and 15000 nodes, 32 levels deep.
 const MAX_ELEMENTS = 30_000
+const MAX_NODES = 100_000
 const MAX_DEPTH = 100
 
 const hasBody = (recipe: StructuredRecipe): boolean =>
@@ -51,15 +52,19 @@ const structuredText = ({ ingredients, steps }: StructuredRecipe): string =>
   ].join('\n\n')
 
 const isTooComplex = (doc: Document): boolean => {
-  const elements = Array.from(doc.querySelectorAll('*'))
-  if (elements.length > MAX_ELEMENTS) return true
-  // Document order puts every parent before its children.
-  const depths = new Map<Element | null, number>()
-  return elements.some((element) => {
-    const depth = (depths.get(element.parentElement) ?? 0) + 1
-    depths.set(element, depth)
-    return depth > MAX_DEPTH
-  })
+  const pending: { parent: ParentNode; depth: number }[] = [{ parent: doc, depth: 0 }]
+  let elements = 0
+  let nodes = 0
+  while (pending.length) {
+    const { parent, depth } = pending.pop()!
+    elements += parent.children.length
+    nodes += parent.childNodes.length
+    if (elements > MAX_ELEMENTS || nodes > MAX_NODES || depth > MAX_DEPTH) return true
+    for (const child of Array.from(parent.children)) {
+      pending.push({ parent: child, depth: depth + 1 })
+    }
+  }
+  return false
 }
 
 const readArticle = (html: string): Element | null => {
