@@ -55,6 +55,10 @@ describe('cleanText', () => {
     )
   })
 
+  it('keeps the newlines of a string that also carries markup', () => {
+    expect(cleanText('раз\n<b>два</b>\n<p>три\nчетыре</p>')).toBe('раз\nдва\nтри\nчетыре')
+  })
+
   it('separates table cells', () => {
     expect(cleanText('<table><tr><td>Мясо</td><td>500 г</td></tr></table>')).toBe('Мясо 500 г')
   })
@@ -102,9 +106,13 @@ describe('fromMicrodata on saved pages', () => {
     expect(result?.image).toBe('https://www.1001eda.com/wp-content/uploads/2021/10/DSCN9252.jpg')
     expect(result?.ingredients).toHaveLength(10)
     expect(result?.ingredients[0]).toBe('мясо можно брать то, что у вас есть – 400-500 г')
-    expect(result?.steps.length).toBeGreaterThanOrEqual(1)
-    expect(result?.steps.join('\n')).toContain('Мясо хорошо помыть')
-    expect(result?.steps.join('\n')).toContain('Подавать с зеленью')
+    expect(result?.steps).toEqual([
+      'Мясо хорошо помыть. Овощи помыть, очистить. Лук порезать полукольцами. Морковь натереть на крупной терке. Кабачки порезать крупными кусочками или крупными полукольцами. Молодые кабачки чистить не обязательно.',
+      'В казанок налить масло и слегка обжарить мясо (у меня молодая свинина, которая требует недолгой варки). Положить лук и продолжать обжаривать минут пять. Добавить порезанный помидор и морковь. Чуть посолить. Влить примерно стакан кипятка. Прикрыть крышкой. Убавить огонь. Тушить почти до готовности мяса.',
+      'Положить кабачки. Перемешать. Помним, что кабачки выделят сок, а потому ориентируйтесь с наличием жидкости сами. Тушить вместе с кабачками минут 10-15. Перед окончанием тушения, всыпать любимые приправы (у меня разные смеси). Проверить на соль. Добавить толченый чеснок. Закрыть крышкой и дать постоять вареву минут 10-15.',
+      'Подавать с зеленью, посыпав ею (по желанию).',
+      'Приятного аппетита!'
+    ])
   })
 
   it('reads the recipe from windows-1251 povarenok', () => {
@@ -216,6 +224,21 @@ describe('fromJsonLd shapes', () => {
     expect(fromJsonLd(doc)?.name).toBe('Борщ')
   })
 
+  it('drops lines that only label a step', () => {
+    const doc = jsonLd(
+      recipe({
+        recipeInstructions: [
+          'Шаг 1\nНарезать.',
+          { '@type': 'HowToStep', text: '<b>Step #2.</b><p>Сварить.</p>' },
+          { '@type': 'HowToStep', name: 'Шаг 3' },
+          { '@type': 'HowToStep', name: 'Шаг 4', text: 'Подать.' }
+        ]
+      })
+    )
+
+    expect(fromJsonLd(doc)?.steps).toEqual(['Нарезать.', 'Сварить.', 'Подать.'])
+  })
+
   it('strips markup and entities from JSON-LD strings', () => {
     const doc = jsonLd(
       recipe({
@@ -245,6 +268,64 @@ describe('fromMicrodata shapes', () => {
     `)
 
     expect(fromMicrodata(doc)).toMatchObject({ name: 'Борщ', image: '/dish.jpg' })
+  })
+
+  it('does not take the name, image or ingredients of a step', () => {
+    const step = `
+      <div itemprop="recipeInstructions" itemscope itemtype="https://schema.org/HowToStep">
+        <span itemprop="name">Нарезка</span><img itemprop="image" src="/step1.jpg">
+        <span itemprop="recipeIngredient">лишнее</span><span itemprop="text">Нарезать.</span>
+      </div>
+    `
+    const withHeading = microdata(
+      `${step}<h1 itemprop="name">Борщ</h1><img itemprop="image" src="/dish.jpg">`
+    )
+
+    expect(fromMicrodata(withHeading)).toEqual({
+      name: 'Борщ',
+      image: '/dish.jpg',
+      ingredients: [],
+      steps: ['Нарезать.']
+    })
+    expect(fromMicrodata(microdata(step))).toEqual({
+      name: null,
+      image: null,
+      ingredients: [],
+      steps: ['Нарезать.']
+    })
+  })
+
+  it('reads instructions marked inside a step scope', () => {
+    const doc = microdata(`
+      <div itemscope itemtype="https://schema.org/HowToStep">
+        <span itemprop="recipeInstructions">Раз.</span>
+      </div>
+    `)
+
+    expect(fromMicrodata(doc)?.steps).toEqual(['Раз.'])
+  })
+
+  it('matches microdata attribute names regardless of case', () => {
+    const doc = page(`
+      <div itemScope itemType="https://schema.org/Recipe">
+        <div itemProp="author" itemScope itemType="https://schema.org/Person">
+          <span itemProp="name">Автор</span>
+        </div>
+        <h1 itemProp="name">Борщ</h1>
+        <img ITEMPROP="image" src="/dish.jpg">
+        <span itemProp="recipeIngredient">Свёкла</span>
+        <div itemProp="recipeInstructions" itemScope itemType="https://schema.org/HowToStep">
+          <span itemProp="text">Сварить.</span>
+        </div>
+      </div>
+    `)
+
+    expect(fromMicrodata(doc)).toEqual({
+      name: 'Борщ',
+      image: '/dish.jpg',
+      ingredients: ['Свёкла'],
+      steps: ['Сварить.']
+    })
   })
 
   it('takes the first image that has an address', () => {
@@ -318,6 +399,57 @@ describe('fromMicrodata shapes', () => {
     `)
 
     expect(fromMicrodata(doc)?.steps).toEqual(['Раз.', 'Два.', 'Три.', 'Четыре.'])
+  })
+
+  it('does not split a sentence where the page source wraps', () => {
+    const doc = microdata(`
+      <div itemprop="recipeInstructions"><div><p>Нарезать лук
+        мелко и обжарить.</p></div></div>
+    `)
+
+    expect(fromMicrodata(doc)?.steps).toEqual(['Нарезать лук мелко и обжарить.'])
+  })
+
+  it('splits wrapped markup only at <br> and block tags', () => {
+    const doc = microdata(`
+      <div itemprop="recipeInstructions">Нарезать
+        <b>лук</b>
+        мелко.<br>Обжарить
+        до золотистого.<div>Подать.</div></div>
+    `)
+
+    expect(fromMicrodata(doc)?.steps).toEqual([
+      'Нарезать лук мелко.',
+      'Обжарить до золотистого.',
+      'Подать.'
+    ])
+  })
+
+  it.each(['Шаг 1', 'ШАГ №2:', 'шаг № 3 .', 'Шаг4)', 'Step 5', 'step #6:'])(
+    'drops the bare step label "%s"',
+    (label) => {
+      const doc = microdata(`
+        <div itemprop="recipeInstructions"><div>${label}</div><div>Нарезать.</div></div>
+        <ol itemprop="recipeInstructions"><li><b>${label}</b><p>Сварить.</p></li><li>${label}</li></ol>
+        <div itemprop="recipeInstructions" itemscope itemtype="https://schema.org/HowToStep">
+          <h3>${label}</h3><p>Подать.</p>
+        </div>
+      `)
+
+      expect(fromMicrodata(doc)?.steps).toEqual(['Нарезать.', 'Сварить.', 'Подать.'])
+    }
+  )
+
+  it('keeps sentences that merely begin with a step label', () => {
+    const doc = microdata(`<div itemprop="recipeInstructions">Шаг 1: нарезать.
+      Шаг за шагом.
+      Step 2 minutes.</div>`)
+
+    expect(fromMicrodata(doc)?.steps).toEqual([
+      'Шаг 1: нарезать.',
+      'Шаг за шагом.',
+      'Step 2 minutes.'
+    ])
   })
 
   it('splits plain text instructions on newlines', () => {

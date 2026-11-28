@@ -7,9 +7,25 @@ const BLOCK_TAG =
 const CELL_TAG = /^t[dh]$/
 const CODE_TAG = /^(script|style)$/
 
-export const parseDocument = (html: string): Document => parseHTML(html).document
+// HTML attribute names ignore case, but linkedom keeps them as written and React writes itemProp.
+const lowerCaseItemAttributes = (document: Document): void => {
+  for (const element of Array.from(document.querySelectorAll('*'))) {
+    for (const { name, value } of Array.from(element.attributes)) {
+      const lower = name.toLowerCase()
+      if (name === lower || !lower.startsWith('item')) continue
+      element.removeAttribute(name)
+      element.setAttribute(lower, value)
+    }
+  }
+}
 
-export const elementText = (root: Node): string => {
+export const parseDocument = (html: string): Document => {
+  const { document } = parseHTML(html)
+  lowerCaseItemAttributes(document)
+  return document
+}
+
+const readText = (root: Node, keepNewlines: boolean): string => {
   // An explicit stack: untrusted pages can nest deeply enough to overflow a recursive walk.
   const pending: (Node | string)[] = Array.from(root.childNodes).reverse()
   let text = ''
@@ -18,7 +34,8 @@ export const elementText = (root: Node): string => {
     if (typeof next === 'string') {
       text += next
     } else if (next.nodeType === TEXT_NODE) {
-      text += next.textContent
+      const content = next.textContent ?? ''
+      text += keepNewlines ? content : content.replaceAll('\n', ' ')
     } else if (next.nodeType === ELEMENT_NODE) {
       const tag = (next as Element).localName
       if (CODE_TAG.test(tag)) continue
@@ -36,5 +53,10 @@ export const elementText = (root: Node): string => {
     .join('\n')
 }
 
-// Parsed as a whole document because linkedom's innerHTML setter overflows on deep nesting.
-export const cleanText = (s: string): string => elementText(parseDocument(`<div>${s}`))
+// In markup a source newline is only wrapping; in text-only content it is the author's line break.
+export const elementText = (element: Element): string =>
+  readText(element, element.firstElementChild === null)
+
+// Strings keep their newlines even beside tags. Parsed as a whole document because linkedom's
+// innerHTML setter overflows on deep nesting.
+export const cleanText = (s: string): string => readText(parseHTML(`<div>${s}`).document, true)

@@ -11,6 +11,7 @@ type JsonObject = Record<string, unknown>
 
 const RECIPE_ITEM_TYPE = /schema\.org\/Recipe$/i
 const STEP_ITEM_TYPE = /HowToStep$/i
+const STEP_LABEL = /^(шаг|step)\s*(?:[№#]\s*)?\d+\s*[.:)]?$/i
 const LIST_ITEM_TAG = /^(li|p)$/
 const IMAGE_ATTRIBUTES = ['src', 'content', 'href']
 const TEXT_NODE = 3
@@ -21,6 +22,12 @@ const stringLines = (value: unknown): string[] =>
   typeof value === 'string' ? splitLines(cleanText(value)) : []
 
 const stringLine = (value: unknown): string => stringLines(value).join(' ')
+
+// The recipe view numbers steps itself, so a page's own "step N" headings are noise.
+const withoutStepLabels = (lines: string[]): string[] =>
+  lines.filter((line) => !STEP_LABEL.test(line))
+
+const stepString = (value: unknown): string => withoutStepLabels(stringLines(value)).join(' ')
 
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -61,9 +68,9 @@ const jsonIngredients = (value: unknown): string[] =>
 
 const jsonSteps = (value: unknown): string[] => {
   if (Array.isArray(value)) return value.flatMap(jsonSteps)
-  if (!isObject(value)) return stringLines(value)
+  if (!isObject(value)) return withoutStepLabels(stringLines(value))
   if (value.itemListElement) return jsonSteps(value.itemListElement)
-  const step = stringLine(value.text) || stringLine(value.name)
+  const step = stepString(value.text) || stepString(value.name)
   return step ? [step] : []
 }
 
@@ -87,16 +94,24 @@ const itemType = (element: Element): string => element.getAttribute('itemtype')?
 
 const isStep = (element: Element): boolean => STEP_ITEM_TYPE.test(itemType(element))
 
-const belongsTo = (element: Element, root: Element): boolean => {
+const isInNestedScope = (
+  element: Element,
+  root: Element,
+  ignores: (scope: Element) => boolean
+): boolean => {
   for (let up = element.parentElement; up && up !== root; up = up.parentElement) {
-    if (up.hasAttribute('itemscope') && !isStep(up)) return false
+    if (up.hasAttribute('itemscope') && !ignores(up)) return true
   }
-  return true
+  return false
 }
 
-const properties = (root: Element, name: string): Element[] =>
-  Array.from(root.querySelectorAll(`[itemprop~="${name}"]`)).filter((element) =>
-    belongsTo(element, root)
+const properties = (
+  root: Element,
+  name: string,
+  ignores: (scope: Element) => boolean = () => false
+): Element[] =>
+  Array.from(root.querySelectorAll(`[itemprop~="${name}"]`)).filter(
+    (element) => !isInNestedScope(element, root, ignores)
   )
 
 const propertyLines = (element: Element): string[] => {
@@ -109,9 +124,13 @@ const propertyLine = (element: Element): string => propertyLines(element).join('
 const imageAddress = (element: Element): string | undefined =>
   IMAGE_ATTRIBUTES.map((name) => element.getAttribute(name)?.trim()).find(Boolean)
 
+const instructionLines = (element: Element): string[] => withoutStepLabels(propertyLines(element))
+
+const instructionLine = (element: Element): string => instructionLines(element).join(' ')
+
 const stepLine = (step: Element): string => {
   const texts = Array.from(step.querySelectorAll('[itemprop~="text"]'))
-  return (texts.length ? texts : [step]).map(propertyLine).join(' ')
+  return (texts.length ? texts : [step]).map(instructionLine).filter(Boolean).join(' ')
 }
 
 // Anything beside the items would be lost by reading the items alone.
@@ -125,8 +144,8 @@ const isPlainList = (element: Element): boolean =>
 const instructionSteps = (element: Element): string[] => {
   const steps = [element, ...Array.from(element.querySelectorAll('[itemtype]'))].filter(isStep)
   if (steps.length) return steps.map(stepLine)
-  if (isPlainList(element)) return Array.from(element.children).map(propertyLine)
-  return propertyLines(element)
+  if (isPlainList(element)) return Array.from(element.children).map(instructionLine)
+  return instructionLines(element)
 }
 
 export const fromMicrodata = (doc: Document): StructuredRecipe | null => {
@@ -141,6 +160,6 @@ export const fromMicrodata = (doc: Document): StructuredRecipe | null => {
     ingredients: (ingredients.length ? ingredients : properties(root, 'ingredients'))
       .map(propertyLine)
       .filter(Boolean),
-    steps: properties(root, 'recipeInstructions').flatMap(instructionSteps).filter(Boolean)
+    steps: properties(root, 'recipeInstructions', isStep).flatMap(instructionSteps).filter(Boolean)
   }
 }
