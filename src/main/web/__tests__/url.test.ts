@@ -49,6 +49,14 @@ describe('normalizeUrl', () => {
     expect(normalizeUrl('https://example.com')).toBe('https://example.com/')
   })
 
+  it('stays quick on a long run of slashes inside the path', () => {
+    const url = `https://example.com/${'/'.repeat(200_000)}a`
+    const start = performance.now()
+
+    expect(normalizeUrl(url)).toBe(url)
+    expect(performance.now() - start).toBeLessThan(2000)
+  })
+
   it('keeps www', () => {
     expect(normalizeUrl('https://www.example.com/a')).toBe('https://www.example.com/a')
   })

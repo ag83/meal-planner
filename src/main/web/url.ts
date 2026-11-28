@@ -26,6 +26,7 @@ export const normalizeUrl = (raw: string): string => {
     .split('&')
     .filter((param) => !TRACKING_PARAM.test(param))
     .join('&')
-  url.pathname = url.pathname.replace(/\/+$/, '')
+  // The lookbehind keeps this linear: a page's canonical link can hold a very long run of slashes.
+  url.pathname = url.pathname.replace(/(?<!\/)\/+$/, '')
   return url.toString()
 }
