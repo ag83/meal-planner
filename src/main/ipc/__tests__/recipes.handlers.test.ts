@@ -282,6 +282,18 @@ describe('recipe handlers', () => {
     await expect(invoke('recipes:get', 'older')).resolves.toBeNull()
   })
 
+  it('deletes the row before its files, so a failed delete never leaves a recipe without them', async () => {
+    const rowAtUnlink: unknown[] = []
+    const unlink = vi.spyOn(fs, 'unlink').mockImplementation(async () => {
+      rowAtUnlink.push(getDb().prepare("SELECT id FROM recipes WHERE id = 'older'").get())
+    })
+
+    await invoke('recipes:delete', 'older')
+    unlink.mockRestore()
+
+    expect(rowAtUnlink).toEqual([undefined, undefined])
+  })
+
   it('deletes the tags and suppressions along with the recipe', async () => {
     await invoke('recipes:setTag', 'older', tagId('Курица'), true)
     getDb()

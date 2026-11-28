@@ -155,8 +155,9 @@ export const registerRecipeHandlers = (): void => {
     if (!recipe) return
     const files = [path.join(vault.path, 'thumbs', `${id}.webp`)]
     if (recipe.ext) files.push(path.join(vault.path, 'pictures', `${id}.${recipe.ext}`))
-    await Promise.all(files.map((file) => fs.unlink(file).catch(() => undefined)))
+    // A leftover file is harmless; a row whose picture is gone would show as a broken recipe.
     db.prepare('DELETE FROM recipes WHERE id = ?').run(id)
+    await Promise.all(files.map((file) => fs.unlink(file).catch(() => undefined)))
   })
 
   ipcMain.handle('recipes:pickFiles', async (event) => {
