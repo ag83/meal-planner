@@ -1,0 +1,140 @@
+import { Readability } from '@mozilla/readability'
+
+import { fromJsonLd, fromMicrodata, type StructuredRecipe } from './structured'
+import { cleanText, elementText, parseDocument } from './text'
+
+export interface ExtractedRecipe {
+  title: string | null
+  imageUrl: string | null
+  text: string
+  ingredients: string[] | null
+  steps: string[] | null
+  canonicalUrl: string | null
+}
+
+type Address = string | null | undefined
+
+const TITLE_SEPARATORS = [' | ', ' — ', ' – ', ' - ']
+const READABILITY_OPTIONS = {
+  serializer: (node: Node) => node as Element,
+  // Recipe sites link each ingredient to its own page, and the default reads such a list as menu.
+  linkDensityModifier: 0.1
+}
+// Readability's cost grows much faster than the page, and it runs on the main process. Saved recipe
+// pages reach about 5000 elements, 32 levels deep.
+const MAX_ELEMENTS = 30_000
+const MAX_DEPTH = 100
+
+const hasBody = (recipe: StructuredRecipe): boolean =>
+  recipe.ingredients.length > 0 || recipe.steps.length > 0
+
+// Microdata is consulted only when JSON-LD is absent or carries no recipe body.
+const structuredRecipes = (doc: Document): StructuredRecipe[] => {
+  const jsonLd = fromJsonLd(doc)
+  if (jsonLd && hasBody(jsonLd)) return [jsonLd]
+  return [jsonLd, fromMicrodata(doc)].filter((recipe) => recipe !== null)
+}
+
+const section = (heading: string, lines: string[]): string[] =>
+  lines.length ? [[heading, ...lines].join('\n')] : []
+
+const structuredText = ({ ingredients, steps }: StructuredRecipe): string =>
+  [
+    ...section(
+      'Ингредиенты',
+      ingredients.map((ingredient) => `• ${ingredient}`)
+    ),
+    ...section(
+      'Приготовление',
+      steps.map((step, index) => `${index + 1}. ${step}`)
+    )
+  ].join('\n\n')
+
+const isTooComplex = (doc: Document): boolean => {
+  const elements = Array.from(doc.querySelectorAll('*'))
+  if (elements.length > MAX_ELEMENTS) return true
+  // Document order puts every parent before its children.
+  const depths = new Map<Element | null, number>()
+  return elements.some((element) => {
+    const depth = (depths.get(element.parentElement) ?? 0) + 1
+    depths.set(element, depth)
+    return depth > MAX_DEPTH
+  })
+}
+
+const readArticle = (html: string): Element | null => {
+  // A parse of its own because Readability rewrites the document it reads.
+  const doc = parseDocument(html)
+  if (!doc.documentElement) return null
+  // Russian sites fence sidebars and related recipes off from Yandex with <noindex>.
+  for (const fenced of Array.from(doc.querySelectorAll('noindex'))) fenced.remove()
+  if (isTooComplex(doc)) return null
+  return new Readability<Element>(doc, READABILITY_OPTIONS).parse()?.content ?? null
+}
+
+const attribute = (doc: Document, selector: string, name: string): Address =>
+  doc.querySelector(selector)?.getAttribute(name)
+
+const joinLines = (text: string): string | null => text.replaceAll('\n', ' ') || null
+
+const singleLine = (text: Address): string | null => joinLines(cleanText(text ?? ''))
+
+const withoutSiteSuffix = (title: string): string => {
+  const cut = Math.max(...TITLE_SEPARATORS.map((separator) => title.lastIndexOf(separator)))
+  return cut > 0 ? title.slice(0, cut) : title
+}
+
+const headingText = (heading: Element | null): string | null =>
+  heading && joinLines(elementText(heading))
+
+const documentTitle = (doc: Document): string | null => {
+  const title = singleLine(doc.querySelector('title')?.textContent)
+  return title && withoutSiteSuffix(title)
+}
+
+const pageTitle = (doc: Document): string | null =>
+  singleLine(attribute(doc, 'meta[property="og:title"]', 'content')) ??
+  headingText(doc.querySelector('h1')) ??
+  documentTitle(doc)
+
+const resolveAddress = (address: Address, pageUrl: string): string | null => {
+  const trimmed = address?.trim()
+  return trimmed && URL.canParse(trimmed, pageUrl) ? new URL(trimmed, pageUrl).href : null
+}
+
+const firstImage = (addresses: Address[], pageUrl: string): string | null => {
+  for (const address of addresses) {
+    const url = resolveAddress(address, pageUrl)
+    if (url && !url.startsWith('data:')) return url
+  }
+  return null
+}
+
+const contentImages = (content: Element | null): Address[] =>
+  Array.from(content?.querySelectorAll('img[src]') ?? [], (image) => image.getAttribute('src'))
+
+export const extractRecipe = (html: string, pageUrl: string): ExtractedRecipe => {
+  const doc = parseDocument(html)
+  const recipes = structuredRecipes(doc)
+  const body = recipes.find(hasBody)
+  const listedImage = firstImage(
+    [
+      ...recipes.map((recipe) => recipe.image),
+      attribute(doc, 'meta[property="og:image"]', 'content')
+    ],
+    pageUrl
+  )
+
+  const content = body && listedImage ? null : readArticle(html)
+  const text = body ? structuredText(body) : content && elementText(content)
+  if (!text) throw new Error('No recipe text found on this page')
+
+  return {
+    title: recipes.map((recipe) => recipe.name).find(Boolean) ?? pageTitle(doc),
+    imageUrl: listedImage ?? firstImage(contentImages(content), pageUrl),
+    text,
+    ingredients: body?.ingredients.length ? body.ingredients : null,
+    steps: body?.steps.length ? body.steps : null,
+    canonicalUrl: resolveAddress(attribute(doc, 'link[rel="canonical"]', 'href'), pageUrl)
+  }
+}
