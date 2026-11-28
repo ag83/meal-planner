@@ -86,6 +86,14 @@ describe('extractTags', () => {
     expect(ids).toContain(tagIdFor('tomato'))
   })
 
+  it('never matches a disabled tag, even through its enabled aliases', () => {
+    db.prepare("UPDATE tags SET disabled = 1 WHERE slug = 'tomato'").run()
+
+    const ids = extractTags(db, 'Добавьте помидоры и томат').map((m) => m.tagId)
+
+    expect(ids).not.toContain(tagIdFor('tomato'))
+  })
+
   it('matches via alias stem — томат → Помидор', () => {
     const matches = extractTags(db, 'положить томат нарезанный')
     const ids = matches.map((m) => m.tagId)
