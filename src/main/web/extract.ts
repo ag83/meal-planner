@@ -2,6 +2,7 @@ import { Readability } from '@mozilla/readability'
 
 import { fromJsonLd, fromMicrodata, type StructuredRecipe } from './structured'
 import { cleanText, elementText, parseDocument } from './text'
+import { isHttpUrl } from './url'
 
 export interface ExtractedRecipe {
   title: string | null
@@ -13,6 +14,11 @@ export interface ExtractedRecipe {
 }
 
 type Address = string | null | undefined
+
+interface Article {
+  content: Element | null
+  tooComplex: boolean
+}
 
 const TITLE_SEPARATORS = [' | ', ' — ', ' – ', ' - ']
 const READABILITY_OPTIONS = {
@@ -87,19 +93,20 @@ const gatherIntoBody = (doc: Document): void => {
   }
 }
 
-const readArticle = (html: string): Element | null => {
+const readArticle = (html: string): Article => {
   // A failure here must not cost a structured recipe that only lacks an image.
   try {
     // A parse of its own because Readability rewrites the document it reads.
     const doc = parseUnderHtml(html)
     // Russian sites fence sidebars and related recipes off from Yandex with <noindex>.
     for (const fenced of Array.from(doc.querySelectorAll('noindex'))) fenced.remove()
-    if (isTooComplex(doc)) return null
+    if (isTooComplex(doc)) return { content: null, tooComplex: true }
     gatherIntoBody(doc)
-    return new Readability<Element>(doc, READABILITY_OPTIONS).parse()?.content ?? null
+    const content = new Readability<Element>(doc, READABILITY_OPTIONS).parse()?.content ?? null
+    return { content, tooComplex: false }
   } catch (error) {
     console.warn('[web] Readability failed:', error)
-    return null
+    return { content: null, tooComplex: false }
   }
 }
 
@@ -136,7 +143,8 @@ const resolveAddress = (address: Address, pageUrl: string): string | null => {
 const firstImage = (addresses: Address[], pageUrl: string): string | null => {
   for (const address of addresses) {
     const url = resolveAddress(address, pageUrl)
-    if (url && !url.startsWith('data:')) return url
+    // A later candidate, og:image last, is worth more than an address that cannot be downloaded.
+    if (url && isHttpUrl(url)) return url
   }
   return null
 }
@@ -156,9 +164,14 @@ export const extractRecipe = (html: string, pageUrl: string): ExtractedRecipe =>
     pageUrl
   )
 
-  const content = body && listedImage ? null : readArticle(html)
+  const { content, tooComplex } =
+    body && listedImage ? { content: null, tooComplex: false } : readArticle(html)
   const text = body ? structuredText(body) : content && elementText(content)
-  if (!text) throw new Error('No recipe text found on this page')
+  if (!text) {
+    throw new Error(
+      tooComplex ? 'This page is too complex to read' : 'No recipe text found on this page'
+    )
+  }
 
   return {
     title: recipes.map((recipe) => recipe.name).find(Boolean) ?? pageTitle(doc),

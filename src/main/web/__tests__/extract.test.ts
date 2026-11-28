@@ -311,7 +311,7 @@ describe('pages too complex for readability', () => {
     (_case, body) => {
       const started = performance.now()
 
-      expect(() => fromPage(body)).toThrow('No recipe text found on this page')
+      expect(() => fromPage(body)).toThrow('This page is too complex to read')
       // Unguarded, the nested page alone holds Readability for several seconds.
       expect(performance.now() - started).toBeLessThan(5000)
     },
@@ -321,7 +321,7 @@ describe('pages too complex for readability', () => {
   it('checks elements that follow the closing html tag', () => {
     const page = `${html(paragraphs)}${nested(150)}`
 
-    expect(() => extractRecipe(page, PAGE_URL)).toThrow('No recipe text found on this page')
+    expect(() => extractRecipe(page, PAGE_URL)).toThrow('This page is too complex to read')
   })
 
   it('still reads the structured recipe of such a page, without a content image', () => {
@@ -415,6 +415,15 @@ describe('image', () => {
 
     expect(fromPage(body, ogImage('')).imageUrl).toBe('https://x.test/dish.jpg')
   })
+
+  it.each(['ftp://x.test/dish.jpg', 'javascript:alert(1)', 'blob:https://x.test/1'])(
+    'falls back to og:image when the structured image is %s',
+    (image) => {
+      const body = `${ldRecipe({ image, recipeIngredient: ['Свёкла'] })}`
+
+      expect(fromPage(body, ogImage('/og.jpg')).imageUrl).toBe('https://x.test/og.jpg')
+    }
+  )
 
   it('is null when the page has no usable image', () => {
     expect(fromPage(paragraphs, ogImage('data:image/png;base64,AAAA')).imageUrl).toBeNull()
