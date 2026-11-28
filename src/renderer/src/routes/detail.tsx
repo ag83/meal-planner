@@ -43,9 +43,6 @@ const Detail = (): React.JSX.Element => {
 
   const [recipe, setRecipe] = useState<RecipeFull | null>(null)
   const [loading, setLoading] = useState(true)
-  const [title, setTitle] = useState('')
-  const [notes, setNotes] = useState('')
-  const [reOcring, setReOcring] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -53,22 +50,10 @@ const Detail = (): React.JSX.Element => {
     if (!id) return
     setLoading(true)
     recipes.get(id).then((r) => {
-      if (r) {
-        setRecipe(r)
-        setTitle(r.title ?? '')
-        setNotes(r.notes ?? '')
-      }
+      if (r) setRecipe(r)
       setLoading(false)
     })
   }, [id])
-
-  const handleSave = useCallback(() => {
-    if (!recipe) return
-    recipes.update(recipe.id, {
-      title: title.trim() || null,
-      notes: notes.trim() || null
-    })
-  }, [recipe, title, notes])
 
   const handleRemoveTag = useCallback(
     async (tag: RecipeTag) => {
@@ -90,18 +75,6 @@ const Detail = (): React.JSX.Element => {
     },
     [recipe]
   )
-
-  const handleReOcr = useCallback(async () => {
-    if (!recipe) return
-    setReOcring(true)
-    try {
-      await recipes.reOcr(recipe.id)
-      const updated = await recipes.get(recipe.id)
-      if (updated) setRecipe(updated)
-    } finally {
-      setReOcring(false)
-    }
-  }, [recipe])
 
   const handleDelete = useCallback(async () => {
     if (!recipe || deleting) return
@@ -171,20 +144,9 @@ const Detail = (): React.JSX.Element => {
         {/* Right: details panel */}
         <div className="w-96 flex-shrink-0 overflow-y-auto border-l border-stone-200 bg-white">
           <div className="space-y-5 p-5">
-            {/* Title */}
-            <div>
-              <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-stone-400">
-                Title
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onBlur={handleSave}
-                placeholder="Untitled recipe"
-                className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-800 placeholder-stone-300 focus:outline-none focus:ring-2 focus:ring-stone-300"
-              />
-            </div>
+            <h1 className="text-lg font-semibold text-stone-800">
+              {recipe.title ?? 'Untitled recipe'}
+            </h1>
 
             {/* Tags */}
             <div>
@@ -201,52 +163,14 @@ const Detail = (): React.JSX.Element => {
               <TagCombobox selectedIds={tagIds} onSelect={handleAddTag} placeholder="Add tag…" />
             </div>
 
-            {/* Notes */}
-            <div>
-              <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-stone-400">
-                Notes
-              </label>
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                onBlur={handleSave}
-                rows={4}
-                placeholder="Your notes…"
-                className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-800 placeholder-stone-300 focus:outline-none focus:ring-2 focus:ring-stone-300"
-              />
-            </div>
-
-            {/* OCR text */}
-            {recipe.ocrText && (
-              <div>
-                <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-stone-400">
-                  OCR Text
-                </label>
-                <pre className="max-h-44 overflow-y-auto rounded-lg bg-stone-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-stone-500">
-                  {recipe.ocrText}
-                </pre>
-              </div>
+            {recipe.text && (
+              <pre className="font-sans text-sm leading-relaxed whitespace-pre-wrap text-stone-600">
+                {recipe.text}
+              </pre>
             )}
-
-            {/* Re-OCR */}
-            <div className="border-t border-stone-100 pt-4">
-              <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-stone-400">
-                Re-run OCR
-              </label>
-              <div className="flex gap-2">
-                <button
-                  onClick={handleReOcr}
-                  disabled={reOcring}
-                  className="rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-200 disabled:opacity-50"
-                >
-                  {reOcring ? 'Running…' : 'Re-run'}
-                </button>
-              </div>
-            </div>
 
             {/* Meta */}
             <div className="border-t border-stone-100 pt-4 text-xs text-stone-400 space-y-1">
-              {recipe.ocrConf != null && <p>OCR confidence: {Math.round(recipe.ocrConf)}%</p>}
               <p>
                 {recipe.width} × {recipe.height}px
               </p>

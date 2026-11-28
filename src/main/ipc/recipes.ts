@@ -5,10 +5,10 @@ import path from 'path'
 import type { IngestProgress } from '../../shared/types'
 import { getDb } from '../db/connection'
 import { ingestFile } from '../ingest/pipeline'
-import { OCR_LANG, runOcr } from '../ocr/worker'
-import { applyMachineTags } from '../tags/apply'
-import { extractTags } from '../tags/matcher'
 import { vaultManager } from '../vault/manager'
+
+const parseList = (json: string | null): string[] | null =>
+  json === null ? null : (JSON.parse(json) as string[])
 
 export const registerRecipeHandlers = (): void => {
   ipcMain.handle('recipes:list', () => {
@@ -17,7 +17,7 @@ export const registerRecipeHandlers = (): void => {
     return db
       .prepare(
         `
-        SELECT r.id, r.ext, r.title,
+        SELECT r.id, r.type, r.ext, r.title,
                r.width, r.height,
                r.created_at AS createdAt,
                COUNT(rt.tag_id) AS tagCount
@@ -47,7 +47,7 @@ export const registerRecipeHandlers = (): void => {
     if (mode === 'and') {
       return db
         .prepare(
-          `SELECT r.id, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
+          `SELECT r.id, r.type, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
                   (SELECT COUNT(*) FROM recipe_tags WHERE recipe_id = r.id) AS tagCount
            FROM recipes r
            WHERE r.missing = 0
@@ -63,7 +63,8 @@ export const registerRecipeHandlers = (): void => {
     } else {
       return db
         .prepare(
-          `SELECT DISTINCT r.id, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
+          `SELECT DISTINCT r.id, r.type, r.ext, r.title, r.width, r.height,
+                  r.created_at AS createdAt,
                   (SELECT COUNT(*) FROM recipe_tags WHERE recipe_id = r.id) AS tagCount
            FROM recipes r
            JOIN recipe_tags rt ON rt.recipe_id = r.id
@@ -79,10 +80,9 @@ export const registerRecipeHandlers = (): void => {
     if (!vaultManager.getCurrent()) return null
     const db = getDb()
     const recipe = db
-      .prepare(
-        `SELECT id, ext, title, notes, width, height,
-                created_at AS createdAt, updated_at AS updatedAt,
-                ocr_text AS ocrText, ocr_lang AS ocrLang, ocr_conf AS ocrConf
+      .prepare<[string], { ingredients: string | null; steps: string | null }>(
+        `SELECT id, type, ext, title, source_url AS sourceUrl, text, ingredients, steps,
+                width, height, created_at AS createdAt, updated_at AS updatedAt
          FROM recipes WHERE id = ?`
       )
       .get(id)
@@ -96,15 +96,12 @@ export const registerRecipeHandlers = (): void => {
          ORDER BY rt.source DESC, t.label ASC`
       )
       .all(id)
-    return { ...(recipe as object), tags }
-  })
-
-  ipcMain.handle('recipes:update', (_event, id: unknown, patch: unknown) => {
-    if (typeof id !== 'string') throw new Error('Invalid id')
-    const p = patch as { title?: string | null; notes?: string | null }
-    getDb()
-      .prepare('UPDATE recipes SET title = ?, notes = ?, updated_at = ? WHERE id = ?')
-      .run(p.title ?? null, p.notes ?? null, Date.now(), id)
+    return {
+      ...recipe,
+      ingredients: parseList(recipe.ingredients),
+      steps: parseList(recipe.steps),
+      tags
+    }
   })
 
   ipcMain.handle('recipes:setTag', (_event, id: unknown, tagId: unknown, on: unknown) => {
@@ -140,45 +137,18 @@ export const registerRecipeHandlers = (): void => {
     }
   })
 
-  ipcMain.handle('recipes:reOcr', async (_event, id: unknown) => {
-    if (typeof id !== 'string') throw new Error('Invalid id')
-    const vault = vaultManager.getCurrent()
-    if (!vault) throw new Error('No vault open')
-    const db = getDb()
-    const recipe = db
-      .prepare<[string], { ext: string }>('SELECT ext FROM recipes WHERE id = ?')
-      .get(id)
-    if (!recipe) throw new Error('Recipe not found')
-
-    const imagePath = path.join(vault.path, 'pictures', `${id}.${recipe.ext}`)
-    const { text, confidence } = await runOcr(imagePath)
-    const matches = extractTags(db, text)
-
-    db.transaction(() => {
-      db.prepare('UPDATE recipes SET ocr_text=?,ocr_lang=?,ocr_conf=?,updated_at=? WHERE id=?').run(
-        text,
-        OCR_LANG,
-        confidence,
-        Date.now(),
-        id
-      )
-      applyMachineTags(db, id, matches)
-    })()
-  })
-
   ipcMain.handle('recipes:delete', async (_event, id: unknown) => {
     if (typeof id !== 'string') throw new Error('Invalid id')
     const vault = vaultManager.getCurrent()
     if (!vault) throw new Error('No vault open')
     const db = getDb()
     const recipe = db
-      .prepare<[string], { ext: string }>('SELECT ext FROM recipes WHERE id = ?')
+      .prepare<[string], { ext: string | null }>('SELECT ext FROM recipes WHERE id = ?')
       .get(id)
     if (!recipe) return
-    await Promise.all([
-      fs.unlink(path.join(vault.path, 'pictures', `${id}.${recipe.ext}`)).catch(() => undefined),
-      fs.unlink(path.join(vault.path, 'thumbs', `${id}.webp`)).catch(() => undefined)
-    ])
+    const files = [path.join(vault.path, 'thumbs', `${id}.webp`)]
+    if (recipe.ext) files.push(path.join(vault.path, 'pictures', `${id}.${recipe.ext}`))
+    await Promise.all(files.map((file) => fs.unlink(file).catch(() => undefined)))
     db.prepare('DELETE FROM recipes WHERE id = ?').run(id)
   })
 

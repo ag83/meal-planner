@@ -41,11 +41,18 @@ describe('recipe-thumb protocol', () => {
       const vaultPath = path.join(root, 'vault')
       await vaultManager.open(vaultPath)
       const insert = getDb().prepare(
-        'INSERT INTO recipes (id,ext,sha256,width,height,created_at,updated_at) VALUES (?,?,?,1,1,1,1)'
+        "INSERT INTO recipes (id,type,ext,sha256,width,height,created_at,updated_at) VALUES (?,'ocr',?,?,1,1,1,1)"
       )
       insert.run('jay', 'jpg', 'jay')
       insert.run('pee', 'png', 'pee')
       insert.run('nofile', 'png', 'nofile')
+      getDb()
+        .prepare(
+          "INSERT INTO recipes (id,type,source_url,created_at,updated_at) VALUES ('noimage','web','https://example.com/a',1,1)"
+        )
+        .run()
+      // A file that a path built from a NULL ext would hit.
+      await fs.writeFile(path.join(vaultPath, 'pictures', 'noimage.null'), 'N')
       await fs.writeFile(path.join(vaultPath, 'pictures', 'jay.jpg'), 'J')
       await fs.writeFile(path.join(vaultPath, 'pictures', 'pee.png'), 'P')
       await fs.writeFile(path.join(vaultPath, 'thumbs', 'jay.webp'), 'T')
@@ -59,6 +66,10 @@ describe('recipe-thumb protocol', () => {
       const response = await request(`recipe-thumb://${route}`)
       expect(response.headers.get('Content-Type')).toBe(mime)
       await expect(response.text()).resolves.toBe(body)
+    })
+
+    it('returns 404 for a recipe without an image', async () => {
+      expect((await request('recipe-thumb://full/noimage')).status).toBe(404)
     })
 
     it.each([['full/unknown'], ['full/nofile'], ['thumb/unknown']])(

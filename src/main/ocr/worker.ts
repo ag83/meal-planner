@@ -20,8 +20,6 @@ const modelsDir = (): string =>
 
 export type OcrResult = PipelineResult
 
-export const OCR_LANG = 'ru'
-
 interface OcrRequest {
   imagePath: string
   modelsDir: string

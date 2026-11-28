@@ -141,7 +141,7 @@ describe('tags:suggest query', () => {
     // Insert 2 fake recipes with the tomato tag
     for (const rid of ['r1', 'r2']) {
       db.prepare(
-        'INSERT INTO recipes (id,ext,sha256,created_at,updated_at) VALUES (?,?,?,?,?)'
+        "INSERT INTO recipes (id,type,ext,sha256,created_at,updated_at) VALUES (?,'ocr',?,?,?,?)"
       ).run(rid, 'jpg', rid, Date.now(), Date.now())
       db.prepare(
         "INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,1.0,'ocr')"
@@ -162,7 +162,7 @@ describe('tags:suggest query', () => {
     for (let i = 0; i < 3; i++) {
       const rid = `rb${i}`
       db.prepare(
-        'INSERT INTO recipes (id,ext,sha256,created_at,updated_at) VALUES (?,?,?,?,?)'
+        "INSERT INTO recipes (id,type,ext,sha256,created_at,updated_at) VALUES (?,'ocr',?,?,?,?)"
       ).run(rid, 'jpg', rid, Date.now(), Date.now())
       db.prepare(
         "INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,1.0,'ocr')"

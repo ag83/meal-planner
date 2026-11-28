@@ -11,7 +11,7 @@ import type {
 
 export const aVault = (path = '/vault'): VaultInfo => ({
   path,
-  schemaVersion: 6,
+  schemaVersion: 7,
   createdAt: 0,
   appVersion: '0.1.0',
   isNew: false
@@ -19,6 +19,7 @@ export const aVault = (path = '/vault'): VaultInfo => ({
 
 export const aSummary = (patch: Partial<RecipeSummary> = {}): RecipeSummary => ({
   id: 'r1',
+  type: 'ocr',
   ext: 'jpg',
   title: 'Борщ',
   width: 100,
@@ -30,16 +31,17 @@ export const aSummary = (patch: Partial<RecipeSummary> = {}): RecipeSummary => (
 
 export const aRecipe = (patch: Partial<RecipeFull> = {}): RecipeFull => ({
   id: 'r1',
+  type: 'ocr',
   ext: 'jpg',
   title: 'Борщ',
-  notes: 'заметка',
+  sourceUrl: null,
   width: 100,
   height: 80,
   createdAt: 0,
   updatedAt: 0,
-  ocrText: 'свекла',
-  ocrLang: 'ru',
-  ocrConf: 87.6,
+  text: 'свекла',
+  ingredients: null,
+  steps: null,
   tags: [
     { tagId: 1, label: 'Курица', kind: 'ingredient', source: 'ocr', confidence: 1 },
     { tagId: 2, label: 'Суп', kind: 'dish_type', source: 'user', confidence: 1 }
@@ -84,9 +86,7 @@ export const installApi = () => {
       list: vi.fn(async (): Promise<RecipeSummary[]> => []),
       filterByTags: vi.fn(async (): Promise<RecipeSummary[]> => []),
       get: vi.fn(async (): Promise<RecipeFull | null> => aRecipe()),
-      update: vi.fn(async () => undefined),
       setTag: vi.fn(async () => undefined),
-      reOcr: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
       pickFiles: vi.fn(async (): Promise<string[]> => []),
       ingest: vi.fn(async () => undefined),

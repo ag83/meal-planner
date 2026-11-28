@@ -11,7 +11,7 @@ import { vaultManager } from '../../vault/manager'
 import { ingestFile } from '../pipeline'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
-vi.mock('../../ocr/worker', () => ({ OCR_LANG: 'ru', runOcr: vi.fn() }))
+vi.mock('../../ocr/worker', () => ({ runOcr: vi.fn() }))
 
 // libvips caches open files, which stops Windows from deleting the temp vault.
 sharp.cache(false)
@@ -28,6 +28,14 @@ const ingest = async (srcPath: string, target = vaultPath): Promise<IngestProgre
 
 const recipeRows = (): Record<string, unknown>[] =>
   getDb().prepare('SELECT * FROM recipes').all() as Record<string, unknown>[]
+
+const tagMatches = (): { label: string; confidence: number }[] =>
+  getDb()
+    .prepare(
+      `SELECT t.label, rt.confidence FROM recipe_tags rt
+       JOIN tags t ON t.id = rt.tag_id ORDER BY t.label`
+    )
+    .all() as { label: string; confidence: number }[]
 
 beforeEach(async () => {
   root = await makeTempDir()
@@ -61,12 +69,15 @@ describe('ingestFile', () => {
     ])
     const [row] = recipeRows()
     expect(row).toMatchObject({
+      type: 'ocr',
+      source_url: null,
       ext: 'jpg',
       width: 800,
       height: 600,
-      ocr_text: 'курица',
-      ocr_lang: 'ru',
-      ocr_conf: 77
+      title: 'курица',
+      text: 'курица',
+      ingredients: null,
+      steps: null
     })
     const thumb = await sharp(path.join(vaultPath, 'thumbs', `${row.id}.webp`)).metadata()
     expect(thumb.width).toBe(512)
@@ -76,6 +87,29 @@ describe('ingestFile', () => {
     expect(getDb().prepare('SELECT source FROM recipe_tags').all()).toContainEqual({
       source: 'ocr'
     })
+  })
+
+  it('weighs tags over the title and the text together', async () => {
+    vi.mocked(runOcr).mockResolvedValue({ text: 'Курица\nс печенью', confidence: 77 })
+
+    await ingest(source)
+
+    expect(recipeRows()[0]).toMatchObject({ title: 'Курица', text: 'Курица\nс печенью' })
+    expect(tagMatches()).toEqual([
+      { label: 'Курица', confidence: 1 },
+      { label: 'Печень', confidence: 0.5 }
+    ])
+  })
+
+  it('tags the file name that stands in for a missing title', async () => {
+    const named = path.join(root, 'курица.jpg')
+    await fs.copyFile(source, named)
+    vi.mocked(runOcr).mockResolvedValue({ text: '', confidence: 0 })
+
+    await ingest(named)
+
+    expect(recipeRows()[0]).toMatchObject({ title: 'курица', text: '' })
+    expect(tagMatches()).toEqual([{ label: 'Курица', confidence: 1 }])
   })
 
   it('reports a duplicate without storing it twice', async () => {
@@ -118,6 +152,6 @@ describe('ingestFile', () => {
     const events = await ingest(source)
 
     expect(events.at(-1)?.status).toBe('done')
-    expect(recipeRows()[0]).toMatchObject({ ocr_text: '', ocr_lang: '', ocr_conf: 0 })
+    expect(recipeRows()[0]).toMatchObject({ title: 'photo', text: '' })
   })
 })

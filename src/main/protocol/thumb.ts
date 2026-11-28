@@ -23,10 +23,10 @@ export const registerThumbProtocol = (): void => {
     try {
       if (type === 'full') {
         const row = getDb()
-          .prepare<[string], { ext: string }>('SELECT ext FROM recipes WHERE id = ?')
+          .prepare<[string], { ext: string | null }>('SELECT ext FROM recipes WHERE id = ?')
           .get(id)
-        if (!row) return new Response('Not found', { status: 404 })
-        const ext = row.ext
+        const ext = row?.ext
+        if (!ext) return new Response('Not found', { status: 404 })
         const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`
         const data = await fs.readFile(path.join(vault.path, 'pictures', `${id}.${ext}`))
         return new Response(data, { headers: { 'Content-Type': mime } })

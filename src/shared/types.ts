@@ -19,7 +19,15 @@ export interface AppConfig {
   theme?: AppTheme
 }
 
-export type IngestStatus = 'hashing' | 'duplicate' | 'copying' | 'thumbnail' | 'ocr' | 'tagging' | 'done' | 'error'
+export type IngestStatus =
+  | 'hashing'
+  | 'duplicate'
+  | 'copying'
+  | 'thumbnail'
+  | 'ocr'
+  | 'tagging'
+  | 'done'
+  | 'error'
 
 export interface IngestProgress {
   filePath: string
@@ -28,9 +36,12 @@ export interface IngestProgress {
   error?: string
 }
 
+export type RecipeType = 'ocr' | 'web'
+
 export interface RecipeSummary {
   id: string
-  ext: string
+  type: RecipeType
+  ext: string | null
   title: string | null
   width: number
   height: number
@@ -57,16 +68,17 @@ export interface RecipeTag {
 
 export interface RecipeFull {
   id: string
-  ext: string
+  type: RecipeType
+  ext: string | null
   title: string | null
-  notes: string | null
+  sourceUrl: string | null
+  text: string | null
+  ingredients: string[] | null
+  steps: string[] | null
   width: number
   height: number
   createdAt: number
   updatedAt: number
-  ocrText: string | null
-  ocrLang: string | null
-  ocrConf: number | null
   tags: RecipeTag[]
 }
 

@@ -28,7 +28,7 @@ const renderDetail = (): void => {
 
 const loaded = async (): Promise<void> => {
   renderDetail()
-  await screen.findByDisplayValue('Борщ')
+  await screen.findByRole('heading', { name: 'Борщ' })
 }
 
 const click = (name: string): Promise<void> => userEvent.click(screen.getByRole('button', { name }))
@@ -37,19 +37,30 @@ describe('Detail', () => {
   it('shows the recipe with its metadata', async () => {
     await loaded()
     expect(screen.getByText('свекла')).toBeTruthy()
-    expect(screen.getByText('OCR confidence: 88%')).toBeTruthy()
     expect(screen.getByText('100 × 80px')).toBeTruthy()
     expect(screen.getByTitle('Auto-extracted').textContent).toContain('Курица')
     expect(screen.getByTitle('Added by you').textContent).toContain('Суп')
   })
 
+  it('offers no editing or OCR controls', async () => {
+    await loaded()
+    expect(screen.getAllByRole('textbox')).toEqual([screen.getByPlaceholderText('Add tag…')])
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByText(/Re-run/)).toBeNull()
+    expect(screen.queryByText(/OCR/)).toBeNull()
+  })
+
+  it('keeps the line breaks of the recipe text', async () => {
+    api.recipes.get.mockResolvedValue(aRecipe({ text: 'первая\nвторая' }))
+    await loaded()
+    expect(screen.getByText(/первая/).textContent).toBe('первая\nвторая')
+  })
+
   it('copes with an empty recipe', async () => {
-    api.recipes.get.mockResolvedValue(
-      aRecipe({ title: null, notes: null, ocrText: null, ocrConf: null, tags: [] })
-    )
+    api.recipes.get.mockResolvedValue(aRecipe({ title: null, text: null, tags: [] }))
     renderDetail()
-    await screen.findByPlaceholderText('Untitled recipe')
-    expect(screen.queryByText('OCR Text')).toBeNull()
+    await screen.findByRole('heading', { name: 'Untitled recipe' })
+    expect(screen.queryByText('свекла')).toBeNull()
   })
 
   it('says so when the recipe is missing and returns to the gallery', async () => {
@@ -58,20 +69,6 @@ describe('Detail', () => {
     await screen.findByText('Recipe not found.')
     await click('Back to gallery')
     expect(screen.getByText('gallery page')).toBeTruthy()
-  })
-
-  it('saves trimmed title and notes on blur, with null for blanks', async () => {
-    await loaded()
-    const title = screen.getByDisplayValue('Борщ')
-    fireEvent.change(title, { target: { value: '  Щи  ' } })
-    fireEvent.change(screen.getByDisplayValue('заметка'), { target: { value: '   ' } })
-    fireEvent.blur(title)
-    expect(api.recipes.update).toHaveBeenCalledWith('r1', { title: 'Щи', notes: null })
-
-    fireEvent.change(title, { target: { value: '' } })
-    fireEvent.change(screen.getByPlaceholderText('Your notes…'), { target: { value: 'n' } })
-    fireEvent.blur(screen.getByPlaceholderText('Your notes…'))
-    expect(api.recipes.update).toHaveBeenLastCalledWith('r1', { title: null, notes: 'n' })
   })
 
   it('removes and adds tags', async () => {
@@ -91,15 +88,6 @@ describe('Detail', () => {
 
     expect(api.recipes.setTag).toHaveBeenLastCalledWith('r1', 10, true)
     expect(await screen.findByRole('button', { name: 'Remove Печень' })).toBeTruthy()
-  })
-
-  it('re-runs OCR and shows the new text', async () => {
-    await loaded()
-    api.recipes.get.mockResolvedValue(aRecipe({ ocrText: 'новый текст' }))
-    await click('Re-run')
-    expect(api.recipes.reOcr).toHaveBeenCalledWith('r1')
-    expect(await screen.findByText('новый текст')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Re-run' })).toBeTruthy()
   })
 
   it('can cancel deletion', async () => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTempDir, paths } from '../../__tests__/electronMock'
 import { closeDb, getDb } from '../../db/connection'
 import { vaultManager } from '../../vault/manager'
-import { applyMachineTags } from '../apply'
+import { applyMachineTags, machineTagText } from '../apply'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
 
@@ -19,7 +19,9 @@ const tagId = (label: string): number =>
 
 const insertRecipe = (id: string): void => {
   getDb()
-    .prepare('INSERT INTO recipes (id,ext,sha256,created_at,updated_at) VALUES (?,?,?,1,1)')
+    .prepare(
+      "INSERT INTO recipes (id,type,ext,sha256,created_at,updated_at) VALUES (?,'ocr',?,?,1,1)"
+    )
     .run(id, 'jpg', id)
 }
 
@@ -49,6 +51,18 @@ beforeEach(async () => {
 afterEach(async () => {
   closeDb()
   await fs.rm(root, { recursive: true, force: true })
+})
+
+describe('machineTagText', () => {
+  it.each([
+    ['Щи', 'капуста', 'Щи\nкапуста'],
+    [null, 'капуста', 'капуста'],
+    ['Щи', null, 'Щи'],
+    ['Щи', '', 'Щи'],
+    [null, null, '']
+  ])('joins title %j and text %j', (title, text, joined) => {
+    expect(machineTagText(title, text)).toBe(joined)
+  })
 })
 
 describe('applyMachineTags', () => {

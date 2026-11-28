@@ -3,11 +3,17 @@ import fs from 'fs/promises'
 import path from 'path'
 
 import type { AppConfig, VaultInfo, VaultJson } from '../../shared/types'
-import { initDb } from '../db/connection'
+import { closeDb, initDb } from '../db/connection'
 import { seedFromFile } from '../tags/seed'
 import { reconcile } from './reconcile'
 
-const CURRENT_SCHEMA_VERSION = 6
+const CURRENT_SCHEMA_VERSION = 7
+// Separate from the current version on purpose: a later schema bump must not widen the wipe.
+const OLDEST_KEPT_SCHEMA_VERSION = 7
+
+// A vault.json without a numeric version is no proof of an old vault, so nothing is deleted.
+const isLegacyVault = ({ schemaVersion }: VaultJson): boolean =>
+  typeof schemaVersion === 'number' && schemaVersion < OLDEST_KEPT_SCHEMA_VERSION
 
 class VaultManager {
   private current: VaultInfo | null = null
@@ -44,6 +50,10 @@ class VaultManager {
     await fs.mkdir(path.join(vaultPath, 'pictures'), { recursive: true })
     await fs.mkdir(path.join(vaultPath, 'thumbs'), { recursive: true })
 
+    if (isLegacyVault(vaultJson)) {
+      vaultJson = await this.recreateLegacyVault(vaultPath, vaultJson)
+    }
+
     await this.persistConfig(vaultPath)
 
     const db = initDb(vaultPath)
@@ -79,9 +89,29 @@ class VaultManager {
     await fs.mkdir(path.join(vaultPath, 'pictures'), { recursive: true })
     await fs.mkdir(path.join(vaultPath, 'thumbs'), { recursive: true })
 
+    return this.writeVaultJson(vaultPath, Date.now())
+  }
+
+  // Destructive by design: vaults this old hold nothing worth migrating. vault.json is
+  // rewritten last, so an interrupted wipe is repeated on the next open.
+  private async recreateLegacyVault(vaultPath: string, legacy: VaultJson): Promise<VaultJson> {
+    closeDb()
+    for (const suffix of ['', '-wal', '-shm']) {
+      await fs.rm(path.join(vaultPath, `meal-planner.db${suffix}`), { force: true })
+    }
+    for (const dir of ['pictures', 'thumbs']) {
+      const dirPath = path.join(vaultPath, dir)
+      for (const entry of await fs.readdir(dirPath)) {
+        await fs.rm(path.join(dirPath, entry), { recursive: true, force: true })
+      }
+    }
+    return this.writeVaultJson(vaultPath, legacy.createdAt)
+  }
+
+  private async writeVaultJson(vaultPath: string, createdAt: number): Promise<VaultJson> {
     const vaultJson: VaultJson = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
-      createdAt: Date.now(),
+      createdAt,
       appVersion: app.getVersion()
     }
 

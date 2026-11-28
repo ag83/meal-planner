@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { IngestProgress, RecipeFull, RecipeSummary } from '../../../shared/types'
 import {
   electronModule,
+  handlers,
   invoke,
   makeTempDir,
   paths,
@@ -17,7 +18,7 @@ import { vaultManager } from '../../vault/manager'
 import { registerRecipeHandlers } from '../recipes'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
-vi.mock('../../ocr/worker', () => ({ OCR_LANG: 'ru', runOcr: vi.fn() }))
+vi.mock('../../ocr/worker', () => ({ runOcr: vi.fn() }))
 
 let root: string
 let vaultPath: string
@@ -28,10 +29,35 @@ const tagId = (label: string): number =>
 const insertRecipe = (id: string, createdAt: number, missing = 0): void => {
   getDb()
     .prepare(
-      'INSERT INTO recipes (id,ext,sha256,width,height,created_at,updated_at,missing) VALUES (?,?,?,?,?,?,?,?)'
+      "INSERT INTO recipes (id,type,ext,sha256,width,height,created_at,updated_at,missing) VALUES (?,'ocr',?,?,?,?,?,?,?)"
     )
     .run(id, 'jpg', id, 10, 10, createdAt, createdAt, missing)
 }
+
+const insertWebRecipe = (id: string, createdAt: number): void => {
+  getDb()
+    .prepare(
+      `INSERT INTO recipes (id,type,source_url,title,text,ingredients,steps,created_at,updated_at)
+       VALUES (?,'web',?,'Щи','капуста',?,?,?,?)`
+    )
+    .run(
+      id,
+      `https://example.com/${id}`,
+      JSON.stringify(['капуста', 'вода']),
+      JSON.stringify(['Сварить.']),
+      createdAt,
+      createdAt
+    )
+}
+
+const tagAsMachine = (recipeId: string, tag: number): void => {
+  getDb()
+    .prepare("INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,1,'ocr')")
+    .run(recipeId, tag)
+}
+
+const countRows = (table: 'recipe_tags' | 'recipe_tag_suppressions'): number =>
+  (getDb().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
 
 const recipeTags = async (id: string): Promise<RecipeFull['tags']> =>
   (await invoke<RecipeFull>('recipes:get', id)).tags
@@ -45,8 +71,11 @@ describe('recipe handlers without a vault', () => {
     await expect(invoke('recipes:get', 'x')).resolves.toBeNull()
   })
 
+  it.each(['recipes:update', 'recipes:reOcr'])('does not register %s', (channel) => {
+    expect(handlers.has(channel)).toBe(false)
+  })
+
   it.each([
-    ['recipes:reOcr', 'x'],
     ['recipes:delete', 'x'],
     ['recipes:ingest', []]
   ])('%s rejects', async (channel, arg) => {
@@ -85,6 +114,42 @@ describe('recipe handlers', () => {
     ])
   })
 
+  it('summarises both recipe types, with no ext for a recipe without an image', async () => {
+    insertWebRecipe('web', 4000)
+    await invoke('recipes:setTag', 'older', tagId('Курица'), true)
+    await invoke('recipes:setTag', 'web', tagId('Курица'), true)
+
+    const photo = {
+      id: 'older',
+      type: 'ocr',
+      ext: 'jpg',
+      title: null,
+      width: 10,
+      height: 10,
+      createdAt: 1000,
+      tagCount: 1
+    }
+    const web = {
+      id: 'web',
+      type: 'web',
+      ext: null,
+      title: 'Щи',
+      width: null,
+      height: null,
+      createdAt: 4000,
+      tagCount: 1
+    }
+    const list = await invoke<RecipeSummary[]>('recipes:list')
+    expect(list[0]).toEqual(web)
+    expect(list.at(-1)).toEqual(photo)
+    for (const mode of ['and', 'or']) {
+      await expect(invoke('recipes:filterByTags', [tagId('Курица')], mode)).resolves.toEqual([
+        web,
+        photo
+      ])
+    }
+  })
+
   it('filters by tags in AND and OR modes', async () => {
     const chicken = tagId('Курица')
     const liver = tagId('Печень')
@@ -99,17 +164,30 @@ describe('recipe handlers', () => {
     await expect(ids('and')).resolves.toEqual(['older'])
     await expect(ids('or')).resolves.toEqual(['newer', 'older'])
     await expect(invoke('recipes:filterByTags', [], 'or')).resolves.toEqual([])
+    await expect(invoke('recipes:filterByTags', [], 'and')).resolves.toEqual([])
   })
+
+  it.each(['and', 'or'])(
+    'counts every tag of a match and hides missing recipes in %s mode',
+    async (mode) => {
+      const chicken = tagId('Курица')
+      await invoke('recipes:setTag', 'older', chicken, true)
+      await invoke('recipes:setTag', 'older', tagId('Печень'), true)
+      await invoke('recipes:setTag', 'gone', chicken, true)
+
+      const found = await invoke<RecipeSummary[]>('recipes:filterByTags', [chicken], mode)
+
+      expect(found.map((r) => [r.id, r.tagCount])).toEqual([['older', 2]])
+    }
+  )
 
   it('validates arguments', async () => {
     await expect(invoke('recipes:filterByTags', ['a'], 'and')).rejects.toThrow('Invalid tagIds')
     await expect(invoke('recipes:filterByTags', [1], 'xor')).rejects.toThrow('Invalid mode')
     await expect(invoke('recipes:get', 1)).rejects.toThrow('Invalid id')
-    await expect(invoke('recipes:update', 1, {})).rejects.toThrow('Invalid id')
     await expect(invoke('recipes:setTag', 1, 1, true)).rejects.toThrow('Invalid id')
     await expect(invoke('recipes:setTag', 'a', 'b', true)).rejects.toThrow('Invalid tagId')
     await expect(invoke('recipes:setTag', 'a', 1, 'yes')).rejects.toThrow('Invalid on')
-    await expect(invoke('recipes:reOcr', 1)).rejects.toThrow('Invalid id')
     await expect(invoke('recipes:delete', 1)).rejects.toThrow('Invalid id')
     await expect(invoke('recipes:ingest', [1])).rejects.toThrow('Invalid paths')
   })
@@ -118,25 +196,61 @@ describe('recipe handlers', () => {
     await expect(invoke('recipes:get', 'nope')).resolves.toBeNull()
   })
 
-  it('updates title and notes, clearing omitted fields', async () => {
-    await invoke('recipes:update', 'older', { title: 'Борщ', notes: 'вкусно' })
-    await expect(invoke('recipes:get', 'older')).resolves.toMatchObject({
-      title: 'Борщ',
-      notes: 'вкусно'
+  it('returns a web recipe with its source, text and parsed lists', async () => {
+    insertWebRecipe('web', 4000)
+
+    await expect(invoke('recipes:get', 'web')).resolves.toEqual({
+      id: 'web',
+      type: 'web',
+      ext: null,
+      title: 'Щи',
+      sourceUrl: 'https://example.com/web',
+      text: 'капуста',
+      ingredients: ['капуста', 'вода'],
+      steps: ['Сварить.'],
+      width: null,
+      height: null,
+      createdAt: 4000,
+      updatedAt: 4000,
+      tags: []
     })
-    await invoke('recipes:update', 'older', {})
+  })
+
+  it('returns a photo recipe with no source and no lists', async () => {
     await expect(invoke('recipes:get', 'older')).resolves.toMatchObject({
-      title: null,
-      notes: null
+      type: 'ocr',
+      ext: 'jpg',
+      sourceUrl: null,
+      text: null,
+      ingredients: null,
+      steps: null,
+      tags: []
     })
+  })
+
+  it('returns tags with their labels and sources, user tags first', async () => {
+    const chicken = tagId('Курица')
+    const liver = tagId('Печень')
+    tagAsMachine('older', chicken)
+    await invoke('recipes:setTag', 'older', liver, true)
+
+    await expect(recipeTags('older')).resolves.toEqual([
+      { tagId: liver, label: 'Печень', kind: 'ingredient', source: 'user', confidence: 1 },
+      { tagId: chicken, label: 'Курица', kind: 'ingredient', source: 'ocr', confidence: 1 }
+    ])
+  })
+
+  it('adds a tag only once', async () => {
+    await invoke('recipes:setTag', 'older', tagId('Курица'), true)
+    await invoke('recipes:setTag', 'older', tagId('Курица'), true)
+
+    await expect(recipeTags('older')).resolves.toHaveLength(1)
   })
 
   it('suppresses a removed OCR tag but not a removed user tag', async () => {
     const chicken = tagId('Курица')
     const liver = tagId('Печень')
-    getDb()
-      .prepare("INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,1,'ocr')")
-      .run('older', chicken)
+    tagAsMachine('older', chicken)
     await invoke('recipes:setTag', 'older', liver, true)
 
     await invoke('recipes:setTag', 'older', chicken, false)
@@ -151,33 +265,6 @@ describe('recipe handlers', () => {
     expect(getDb().prepare('SELECT * FROM recipe_tag_suppressions').all()).toEqual([])
   })
 
-  it('re-runs OCR, keeping user tags and honouring suppressions', async () => {
-    const chicken = tagId('Курица')
-    const liver = tagId('Печень')
-    getDb()
-      .prepare('INSERT INTO recipe_tag_suppressions (recipe_id,tag_id) VALUES (?,?)')
-      .run('older', chicken)
-    await invoke('recipes:setTag', 'older', tagId('Курага'), true)
-    vi.mocked(runOcr).mockResolvedValue({ text: 'курица и печень', confidence: 88 })
-
-    await invoke('recipes:reOcr', 'older')
-
-    expect(runOcr).toHaveBeenCalledWith(path.join(vaultPath, 'pictures', 'older.jpg'))
-    await expect(invoke('recipes:get', 'older')).resolves.toMatchObject({
-      ocrText: 'курица и печень',
-      ocrLang: 'ru',
-      ocrConf: 88
-    })
-    const ids = (await recipeTags('older')).map((t) => t.tagId)
-    expect(ids).toContain(liver)
-    expect(ids).toContain(tagId('Курага'))
-    expect(ids).not.toContain(chicken)
-  })
-
-  it('rejects re-OCR of an unknown recipe', async () => {
-    await expect(invoke('recipes:reOcr', 'nope')).rejects.toThrow('Recipe not found')
-  })
-
   it('deletes the row and its files, tolerating missing files', async () => {
     const picture = path.join(vaultPath, 'pictures', 'older.jpg')
     await fs.writeFile(picture, 'x')
@@ -187,6 +274,31 @@ describe('recipe handlers', () => {
 
     await expect(fs.access(picture)).rejects.toThrow()
     await expect(invoke('recipes:get', 'older')).resolves.toBeNull()
+  })
+
+  it('deletes the tags and suppressions along with the recipe', async () => {
+    await invoke('recipes:setTag', 'older', tagId('Курица'), true)
+    getDb()
+      .prepare('INSERT INTO recipe_tag_suppressions (recipe_id,tag_id) VALUES (?,?)')
+      .run('older', tagId('Печень'))
+
+    await invoke('recipes:delete', 'older')
+
+    expect(countRows('recipe_tags')).toBe(0)
+    expect(countRows('recipe_tag_suppressions')).toBe(0)
+  })
+
+  it('unlinks no picture for a recipe without an image', async () => {
+    insertWebRecipe('web', 4000)
+    // A file that a path built from a NULL ext would hit.
+    const decoy = path.join(vaultPath, 'pictures', 'web.null')
+    await fs.writeFile(decoy, 'x')
+
+    await invoke('recipes:delete', 'web')
+
+    await expect(fs.access(decoy)).resolves.toBeUndefined()
+    await expect(invoke('recipes:get', 'web')).resolves.toBeNull()
+    await fs.rm(decoy)
   })
 
   it('returns picked files, or nothing when cancelled', async () => {

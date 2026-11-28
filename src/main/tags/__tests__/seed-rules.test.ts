@@ -178,7 +178,7 @@ describe('фасоль, фарш and бекон', () => {
   })
 })
 
-describe('recreated ingredient catalog (v6)', () => {
+describe('curated ingredient catalog', () => {
   it('has none of the 13 retired ingredient tags', () => {
     const retired = [
       'garlic',

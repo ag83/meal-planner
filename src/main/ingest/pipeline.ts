@@ -4,9 +4,11 @@ import fs from 'fs/promises'
 import path from 'path'
 
 import type { IngestProgress } from '../../shared/types'
-import { OCR_LANG, runOcr } from '../ocr/worker'
+import { titleFromOcr } from '../ocr/title'
+import { runOcr } from '../ocr/worker'
 import { hashFile } from '../services/hasher'
 import { makeThumbnail } from '../services/thumbnailer'
+import { applyMachineTags, machineTagText } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
 
 export type { IngestProgress }
@@ -76,37 +78,27 @@ export const ingestFile = async (
   }
 
   onProgress({ filePath: srcPath, status: 'ocr' })
-  let ocrText = ''
-  let ocrConf = 0
-  let ocrLang = ''
+  let text = ''
   try {
-    const result = await runOcr(destPath)
-    ocrText = result.text
-    ocrConf = result.confidence
-    ocrLang = OCR_LANG
+    text = (await runOcr(destPath)).text
   } catch (err) {
     // OCR failure is non-fatal — recipe is still saved without text
     console.warn(`[ingest] OCR failed for ${id}:`, err)
   }
 
   onProgress({ filePath: srcPath, status: 'tagging' })
-  const matches = extractTags(db, ocrText)
+  const title = titleFromOcr(text, path.basename(srcPath))
+  const matches = extractTags(db, machineTagText(title, text))
 
   const now = Date.now()
   db.transaction(() => {
     db.prepare(
       `
-      INSERT INTO recipes (id, ext, sha256, width, height, bytes, ocr_lang, ocr_text, ocr_conf, created_at, updated_at)
-      VALUES (@id, @ext, @sha256, @width, @height, @bytes, @ocrLang, @ocrText, @ocrConf, @now, @now)
+      INSERT INTO recipes (id, type, sha256, ext, width, height, bytes, title, text, created_at, updated_at)
+      VALUES (@id, 'ocr', @sha256, @ext, @width, @height, @bytes, @title, @text, @now, @now)
     `
-    ).run({ id, ext, sha256, width, height, bytes, ocrLang, ocrText, ocrConf, now })
-
-    const insertTag = db.prepare(
-      "INSERT OR IGNORE INTO recipe_tags (recipe_id, tag_id, confidence, source) VALUES (@recipeId, @tagId, @confidence, 'ocr')"
-    )
-    for (const { tagId, confidence } of matches) {
-      insertTag.run({ recipeId: id, tagId, confidence })
-    }
+    ).run({ id, sha256, ext, width, height, bytes, title, text, now })
+    applyMachineTags(db, id, matches)
   })()
 
   onProgress({ filePath: srcPath, status: 'done', recipeId: id })

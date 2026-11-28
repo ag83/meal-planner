@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 
 import { getDb } from '../db/connection'
-import { applyMachineTags } from '../tags/apply'
+import { applyMachineTags, machineTagText } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
 import { normalizeTokens } from '../tags/normalize'
 import { vaultManager } from '../vault/manager'
@@ -261,20 +261,16 @@ export const registerTagHandlers = (): void => {
     const allRecipes = db
       .prepare<
         [],
-        { id: string; ocr_text: string | null }
-      >('SELECT id, ocr_text FROM recipes WHERE ocr_text IS NOT NULL')
+        { id: string; title: string | null; text: string | null }
+      >('SELECT id, title, text FROM recipes')
       .all()
 
-    let updated = 0
-
     db.transaction(() => {
-      for (const recipe of allRecipes) {
-        if (!recipe.ocr_text) continue
-        applyMachineTags(db, recipe.id, extractTags(db, recipe.ocr_text))
-        updated++
+      for (const { id, title, text } of allRecipes) {
+        applyMachineTags(db, id, extractTags(db, machineTagText(title, text)))
       }
     })()
 
-    return { updated }
+    return { updated: allRecipes.length }
   })
 }
