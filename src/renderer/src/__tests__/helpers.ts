@@ -109,7 +109,7 @@ export const installApi = () => {
       setTag: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
       pickFiles: vi.fn(async (): Promise<string[]> => []),
-      pickFolder: vi.fn(async (): Promise<string[]> => []),
+      pickFolder: vi.fn(async (): Promise<string[] | null> => null),
       ingest: vi.fn(async () => undefined),
       addFromUrl: vi.fn(async () => undefined),
       openSource: vi.fn(async () => undefined),

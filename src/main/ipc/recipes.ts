@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
+import type { Dirent } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 
@@ -15,6 +16,38 @@ const parseList = (json: string | null): string[] | null =>
 const progressSender = (sender: WebContents): ProgressCallback => {
   const win = BrowserWindow.fromWebContents(sender)
   return (p) => win?.webContents.send('ingest:progress', p)
+}
+
+const isInside = (child: string, parent: string): boolean => {
+  const rel = path.relative(parent, child)
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+// Links are not followed, so a link back up the tree cannot loop. The vault is skipped because
+// picking it, or a folder above it, would otherwise re-add its own pictures and thumbnails.
+const listImages = async (
+  dir: string,
+  vaultRoot: string | null,
+  isTop = false
+): Promise<string[]> => {
+  if (vaultRoot && isInside(dir, vaultRoot)) return []
+  let entries: Dirent[]
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch (err) {
+    if (isTop) throw err
+    return []
+  }
+  const found: string[] = []
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      found.push(...(await listImages(full, vaultRoot)))
+    } else if (entry.isFile() && IMAGE_EXTS.has(path.extname(entry.name).slice(1).toLowerCase())) {
+      found.push(full)
+    }
+  }
+  return found
 }
 
 export const registerRecipeHandlers = (): void => {
@@ -176,13 +209,9 @@ export const registerRecipeHandlers = (): void => {
       title: 'Add Folder',
       properties: ['openDirectory']
     })
-    if (canceled) return []
-    const [folder] = filePaths
-    const names = await fs.readdir(folder, { recursive: true })
-    return names
-      .filter((name) => IMAGE_EXTS.has(path.extname(name).slice(1).toLowerCase()))
-      .map((name) => path.join(folder, name))
-      .sort()
+    if (canceled) return null
+    const vault = vaultManager.getCurrent()
+    return (await listImages(filePaths[0], vault?.path ?? null, true)).sort()
   })
 
   ipcMain.handle('recipes:ingest', async (event, paths: unknown) => {

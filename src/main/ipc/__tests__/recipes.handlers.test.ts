@@ -357,9 +357,65 @@ describe('recipe handlers', () => {
     )
   })
 
-  it('returns no images when the folder pick is cancelled', async () => {
+  it('returns null when the folder pick is cancelled', async () => {
     electronModule.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
-    await expect(invoke('recipes:pickFolder')).resolves.toEqual([])
+    await expect(invoke('recipes:pickFolder')).resolves.toBeNull()
+  })
+
+  const pickFolder = (folder: string): Promise<string[] | null> => {
+    electronModule.dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [folder]
+    })
+    return invoke<string[] | null>('recipes:pickFolder')
+  }
+
+  it('skips everything inside the open vault, also when its parent is picked', async () => {
+    await fs.writeFile(path.join(vaultPath, 'pictures', 'older.jpg'), 'x')
+    await fs.writeFile(path.join(vaultPath, 'thumbs', 'older.webp'), 'x')
+    const outside = path.join(root, 'beside-the-vault.jpg')
+    await fs.writeFile(outside, 'x')
+
+    await expect(pickFolder(vaultPath)).resolves.toEqual([])
+    await expect(pickFolder(path.join(vaultPath, 'pictures'))).resolves.toEqual([])
+    const fromParent = (await pickFolder(root)) ?? []
+    expect(fromParent).toContain(outside)
+    expect(fromParent.filter((file) => file.startsWith(vaultPath))).toEqual([])
+    await fs.rm(outside)
+  })
+
+  it('skips a subfolder it cannot read and keeps the rest', async () => {
+    const folder = path.join(root, 'locked-photos')
+    const locked = path.join(folder, 'private')
+    await fs.mkdir(locked, { recursive: true })
+    await fs.writeFile(path.join(folder, 'a.jpg'), 'x')
+    await fs.writeFile(path.join(locked, 'b.jpg'), 'x')
+    const realReaddir = fs.readdir
+    const readdir = vi.spyOn(fs, 'readdir').mockImplementation((async (
+      dir: string,
+      options: never
+    ) => {
+      if (path.resolve(dir) === locked) {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+      }
+      return realReaddir(dir, options)
+    }) as typeof fs.readdir)
+
+    const picked = await pickFolder(folder)
+    readdir.mockRestore()
+
+    expect(picked).toEqual([path.join(folder, 'a.jpg')])
+    await fs.rm(folder, { recursive: true })
+  })
+
+  it('does not follow a folder link back into the picked folder', async () => {
+    const folder = path.join(root, 'looped')
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, 'a.jpg'), 'x')
+    await fs.symlink(folder, path.join(folder, 'loop'), 'junction')
+
+    await expect(pickFolder(folder)).resolves.toEqual([path.join(folder, 'a.jpg')])
+    await fs.rm(folder, { recursive: true })
   })
 
   it('saves a recipe from a url over net.request and reports progress to the window', async () => {

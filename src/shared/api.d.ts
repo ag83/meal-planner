@@ -27,7 +27,7 @@ declare global {
         setTag(id: string, tagId: number, on: boolean): Promise<void>
         delete(id: string): Promise<void>
         pickFiles(): Promise<string[]>
-        pickFolder(): Promise<string[]>
+        pickFolder(): Promise<string[] | null>
         ingest(paths: string[]): Promise<void>
         addFromUrl(url: string): Promise<void>
         openSource(id: string): Promise<void>

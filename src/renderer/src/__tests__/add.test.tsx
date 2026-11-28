@@ -100,6 +100,19 @@ describe('Add screen', () => {
     expect(screen.queryByText('Progress')).toBeNull()
   })
 
+  it('says when a picked folder holds no photos, until the next pick', async () => {
+    api.recipes.pickFolder.mockResolvedValueOnce([])
+    renderAdd()
+    await click('Add folder')
+    expect(screen.getByRole('status').textContent).toBe(
+      'No JPG, PNG or WebP images in that folder.'
+    )
+    expect(api.recipes.ingest).not.toHaveBeenCalled()
+
+    await click('Add folder')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('says why a picker failed, until the next pick', async () => {
     api.recipes.pickFolder.mockRejectedValueOnce(new Error('EPERM: operation not permitted'))
     renderAdd()

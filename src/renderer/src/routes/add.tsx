@@ -107,6 +107,7 @@ const AddScreen = (): React.JSX.Element => {
   const addUrl = useIngestStore((s) => s.addUrl)
   const [url, setUrl] = useState('')
   const [pickError, setPickError] = useState<string | null>(null)
+  const [pickNotice, setPickNotice] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault()
@@ -116,10 +117,20 @@ const AddScreen = (): React.JSX.Element => {
     void addUrl(trimmed)
   }
 
-  const handlePick = async (pick: () => Promise<string[]>): Promise<void> => {
+  const handlePick = async (
+    pick: () => Promise<string[] | null>,
+    nothingFound?: string
+  ): Promise<void> => {
     setPickError(null)
+    setPickNotice(null)
     try {
-      await addFiles(await pick())
+      const picked = await pick()
+      if (picked === null) return
+      if (picked.length === 0 && nothingFound) {
+        setPickNotice(nothingFound)
+        return
+      }
+      await addFiles(picked)
     } catch (err) {
       setPickError(err instanceof Error ? err.message : String(err))
     }
@@ -164,10 +175,23 @@ const AddScreen = (): React.JSX.Element => {
             <button onClick={() => handlePick(recipes.pickFiles)} className={secondaryButton}>
               Add files
             </button>
-            <button onClick={() => handlePick(recipes.pickFolder)} className={secondaryButton}>
+            <button
+              onClick={() =>
+                handlePick(recipes.pickFolder, 'No JPG, PNG or WebP images in that folder.')
+              }
+              className={secondaryButton}
+            >
               Add folder
             </button>
           </div>
+          {pickNotice && (
+            <p
+              role="status"
+              className="mt-3 rounded-md bg-stone-100 px-4 py-2 text-sm text-stone-600"
+            >
+              {pickNotice}
+            </p>
+          )}
           {pickError && (
             <p role="alert" className="mt-3 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">
               {pickError}
