@@ -22,6 +22,10 @@ const KEPT_FORMATS = new Map([
   ['webp', 'webp']
 ])
 
+// A downloaded image comes from an untrusted page: a few kilobytes can declare a picture that
+// takes gigabytes to decode. Photos the user picks from disk keep sharp's own limit.
+const DOWNLOADED_IMAGE = { limitInputPixels: 50_000_000 }
+
 type StoredImage = ImageMeta & { ext: string | null }
 
 const NO_IMAGE: StoredImage = { ext: null, width: 0, height: 0, bytes: 0 }
@@ -66,15 +70,18 @@ const storeImage = async (
   downloaded: Buffer,
   written: string[]
 ): Promise<StoredImage> => {
-  const { format = '' } = await sharp(downloaded).metadata()
+  const { format = '' } = await sharp(downloaded, DOWNLOADED_IMAGE).metadata()
   const keptExt = KEPT_FORMATS.get(format)
   const ext = keptExt ?? 'jpg'
-  const data = keptExt ? downloaded : await sharp(downloaded).jpeg().toBuffer()
+  // JPEG has no alpha: without a background, transparent parts of a GIF turn black.
+  const data = keptExt
+    ? downloaded
+    : await sharp(downloaded, DOWNLOADED_IMAGE).flatten({ background: '#ffffff' }).jpeg().toBuffer()
   const picture = path.join(vaultPath, 'pictures', `${id}.${ext}`)
   const thumbsDir = path.join(vaultPath, 'thumbs')
   written.push(picture, path.join(thumbsDir, `${id}.webp`))
   await fs.writeFile(picture, data)
-  return { ext, ...(await makeThumbnail(picture, thumbsDir, id)) }
+  return { ext, ...(await makeThumbnail(picture, thumbsDir, id, DOWNLOADED_IMAGE)) }
 }
 
 export const saveWebRecipe = async (

@@ -375,6 +375,60 @@ describe('saveWebRecipe', () => {
     expect(row).toHaveProperty('bytes', stored.length)
   })
 
+  it('turns the transparent parts of a re-encoded image white', async () => {
+    const gif = await sharp({
+      create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+    })
+      .gif()
+      .toBuffer()
+
+    await save(PAGE_URL, siteFetcher({ image: () => imageResponse(gif, 'image/gif') }))
+
+    const [row] = rows()
+    expect(row.ext).toBe('jpg')
+    const stored = await fs.readFile(path.join(vaultPath, 'pictures', `${row.id}.jpg`))
+    const { channels } = await sharp(stored).stats()
+    expect(channels.map((channel) => channel.min)).toEqual([255, 255, 255])
+  })
+
+  it('keeps the transparency of a png, which is stored as downloaded', async () => {
+    const png = await sharp({
+      create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+    })
+      .png()
+      .toBuffer()
+
+    await save(PAGE_URL, siteFetcher({ image: () => imageResponse(png, 'image/png') }))
+
+    const [row] = rows()
+    expect(row.ext).toBe('png')
+    await expect(fs.readFile(path.join(vaultPath, 'pictures', `${row.id}.png`))).resolves.toEqual(
+      png
+    )
+  })
+
+  it.each(['jpeg', 'gif'] as const)(
+    'saves the recipe without a picture when a %s has too many pixels',
+    async (format) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const huge = await sharp({
+        create: { width: 10_000, height: 5_001, channels: 3, background: '#fff' }
+      })
+        .toFormat(format)
+        .toBuffer()
+
+      const events = await save(
+        PAGE_URL,
+        siteFetcher({ image: () => imageResponse(huge, `image/${format}`) })
+      )
+
+      expect(events.at(-1)?.status).toBe('done')
+      expect(rows()[0]).toMatchObject({ ext: null, width: 0, height: 0, bytes: 0 })
+      await expect(files()).resolves.toEqual([])
+    },
+    60_000
+  )
+
   it.each([
     ['ftp://x.test/a', 'Only http and https links are supported'],
     ['javascript:alert(1)', 'Only http and https links are supported'],
