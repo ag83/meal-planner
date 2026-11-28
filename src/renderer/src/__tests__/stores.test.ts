@@ -88,6 +88,9 @@ describe('useIngestStore', () => {
     return { promise, resolve, reject }
   }
 
+  const started = (batches: number): Promise<void> =>
+    vi.waitFor(() => expect(api.recipes.ingest).toHaveBeenCalledTimes(batches))
+
   it('subscribes to progress once, on the first add', async () => {
     expect(api.recipes.onProgress).not.toHaveBeenCalled()
     await ingest().addUrl('https://x.test/a')
@@ -165,6 +168,7 @@ describe('useIngestStore', () => {
     const add = pending()
     api.recipes.ingest.mockReturnValue(add.promise)
     const done = ingest().addFiles(['/in/a.jpg', '/in/b.jpg', '/in/c.jpg'])
+    await started(1)
     progress.emit({ source: '/in/a.jpg', status: 'done', recipeId: 'r1' })
     progress.emit({ source: '/in/b.jpg', status: 'ocr' })
     add.reject(new Error('disk full'))
@@ -186,6 +190,67 @@ describe('useIngestStore', () => {
     await ingest().addUrl('https://x.test/a')
 
     expect(rows()).toEqual([['https://x.test/a', 'error', 'No vault open']])
+  })
+
+  it('runs photo batches one at a time, staying busy while one waits', async () => {
+    const first = pending()
+    const second = pending()
+    api.recipes.ingest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const one = ingest().addFiles(['/in/a.jpg'])
+    const two = ingest().addFiles(['/in/a.jpg', '/in/b.jpg'])
+    const running: boolean[] = []
+    const stopWatching = useIngestStore.subscribe((s) => running.push(s.running))
+    await started(1)
+    progress.emit({ source: '/in/a.jpg', status: 'ocr' })
+    expect(api.recipes.ingest).toHaveBeenLastCalledWith(['/in/a.jpg'])
+
+    first.resolve()
+    await one
+    await started(2)
+    expect(api.recipes.ingest).toHaveBeenLastCalledWith(['/in/a.jpg', '/in/b.jpg'])
+    expect(running).not.toContain(false)
+
+    second.resolve()
+    await two
+    stopWatching()
+    expect(ingest().running).toBe(false)
+  })
+
+  it('starts the next batch after a rejected one', async () => {
+    api.recipes.ingest.mockRejectedValueOnce(new Error('disk full'))
+    await Promise.all([ingest().addFiles(['/in/a.jpg']), ingest().addFiles(['/in/b.jpg'])])
+
+    expect(api.recipes.ingest).toHaveBeenLastCalledWith(['/in/b.jpg'])
+    expect(rows()).toEqual([['/in/a.jpg', 'error', 'disk full']])
+    expect(ingest().running).toBe(false)
+  })
+
+  it('judges a queued batch by its own progress, not the batch before it', async () => {
+    const first = pending()
+    api.recipes.ingest
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error('No vault open'))
+    const one = ingest().addFiles(['/in/a.jpg'])
+    const two = ingest().addFiles(['/in/a.jpg'])
+    await started(1)
+    progress.emit({ source: '/in/a.jpg', status: 'done', recipeId: 'r1' })
+    first.resolve()
+    await Promise.all([one, two])
+
+    expect(rows()).toEqual([['/in/a.jpg', 'error', 'No vault open']])
+  })
+
+  it('does not hold a url back behind photo batches', async () => {
+    const photos = pending()
+    api.recipes.ingest.mockReturnValue(photos.promise)
+    const batch = ingest().addFiles(['/in/a.jpg'])
+    await ingest().addUrl('https://x.test/a')
+
+    expect(api.recipes.addFromUrl).toHaveBeenCalledWith('https://x.test/a')
+    expect(ingest().running).toBe(true)
+    photos.resolve()
+    await batch
+    expect(ingest().running).toBe(false)
   })
 
   it('dismisses the list', async () => {

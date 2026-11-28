@@ -11,6 +11,8 @@ interface IngestState {
   running: boolean
   inFlight: number
   subscribed: boolean
+  // Settles when the last photo batch handed in so far has finished.
+  fileQueue: Promise<void>
   addFiles(paths: string[]): Promise<void>
   addUrl(url: string): Promise<void>
   dismiss(): void
@@ -48,16 +50,11 @@ export const useIngestStore = create<IngestState>((set, get) => {
         : { items: [...items, item] }
     })
 
-  const run = async (sources: string[], add: () => Promise<void>): Promise<void> => {
-    // Never unsubscribed: progress has to be recorded while the Add screen is closed.
-    if (!get().subscribed) {
-      recipes.onProgress(upsert)
-      set({ subscribed: true })
-    }
+  // Resolves either way: a rejected call becomes error rows.
+  const attempt = async (sources: string[], call: () => Promise<void>): Promise<void> => {
     const earlier = new Set(get().items)
-    set(({ inFlight }) => ({ inFlight: inFlight + 1, running: true }))
     try {
-      await add()
+      await call()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       for (const source of sources) {
@@ -67,10 +64,31 @@ export const useIngestStore = create<IngestState>((set, get) => {
           upsert({ source, status: 'error', error: message })
         }
       }
+    }
+  }
+
+  // An add counts as running from the moment it is asked for, queued or not.
+  const track = async (add: () => Promise<void>): Promise<void> => {
+    // Never unsubscribed: progress has to be recorded while the Add screen is closed.
+    if (!get().subscribed) {
+      recipes.onProgress(upsert)
+      set({ subscribed: true })
+    }
+    set(({ inFlight }) => ({ inFlight: inFlight + 1, running: true }))
+    try {
+      await add()
     } finally {
       set(({ inFlight }) => ({ inFlight: inFlight - 1, running: inFlight > 1 }))
     }
     await useRecipesStore.getState().load()
+  }
+
+  // Batches take turns: overlapping ones would work on the same photos at once and overwrite each
+  // other's rows.
+  const enqueue = (batch: () => Promise<void>): Promise<void> => {
+    const turn = get().fileQueue.then(batch)
+    set({ fileQueue: turn })
+    return turn
   }
 
   return {
@@ -78,10 +96,12 @@ export const useIngestStore = create<IngestState>((set, get) => {
     running: false,
     inFlight: 0,
     subscribed: false,
+    fileQueue: Promise.resolve(),
     addFiles: async (paths) => {
-      if (paths.length > 0) await run(paths, () => recipes.ingest(paths))
+      if (paths.length === 0) return
+      await track(() => enqueue(() => attempt(paths, () => recipes.ingest(paths))))
     },
-    addUrl: (url) => run([url], () => recipes.addFromUrl(url)),
+    addUrl: (url) => track(() => attempt([url], () => recipes.addFromUrl(url))),
     dismiss: () => set({ items: [] })
   }
 })
