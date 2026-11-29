@@ -22,14 +22,14 @@ export const recipes = {
   filterByTags: (tagIds: number[], mode: 'and' | 'or'): Promise<RecipeSummary[]> =>
     window.api.recipes.filterByTags(tagIds, mode),
   get: (id: string): Promise<RecipeFull | null> => window.api.recipes.get(id),
-  update: (id: string, patch: { title?: string | null; notes?: string | null }): Promise<void> =>
-    window.api.recipes.update(id, patch),
   setTag: (id: string, tagId: number, on: boolean): Promise<void> =>
     window.api.recipes.setTag(id, tagId, on),
-  reOcr: (id: string): Promise<void> => window.api.recipes.reOcr(id),
   delete: (id: string): Promise<void> => window.api.recipes.delete(id),
   pickFiles: (): Promise<string[]> => window.api.recipes.pickFiles(),
+  pickFolder: (): Promise<string[] | null> => window.api.recipes.pickFolder(),
   ingest: (paths: string[]): Promise<void> => window.api.recipes.ingest(paths),
+  addFromUrl: (url: string): Promise<void> => window.api.recipes.addFromUrl(url),
+  openSource: (id: string): Promise<void> => window.api.recipes.openSource(id),
   onProgress: (cb: (p: IngestProgress) => void): (() => void) => window.api.recipes.onProgress(cb)
 }
 

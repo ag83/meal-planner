@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IngestProgress } from '../../../shared/types'
 import { makeTempDir, paths } from '../../__tests__/electronMock'
 import { closeDb, getDb } from '../../db/connection'
+import { prepareImage } from '../../ocr/paddle/image'
 import { runOcr } from '../../ocr/worker'
 import { vaultManager } from '../../vault/manager'
 import { ingestFile } from '../pipeline'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
-vi.mock('../../ocr/worker', () => ({ OCR_LANG: 'ru', runOcr: vi.fn() }))
+vi.mock('../../ocr/worker', () => ({ runOcr: vi.fn() }))
 
 // libvips caches open files, which stops Windows from deleting the temp vault.
 sharp.cache(false)
@@ -29,6 +30,37 @@ const ingest = async (srcPath: string, target = vaultPath): Promise<IngestProgre
 const recipeRows = (): Record<string, unknown>[] =>
   getDb().prepare('SELECT * FROM recipes').all() as Record<string, unknown>[]
 
+const vaultFiles = async (): Promise<string[]> => [
+  ...(await fs.readdir(path.join(vaultPath, 'pictures'))),
+  ...(await fs.readdir(path.join(vaultPath, 'thumbs')))
+]
+
+// WebP is what libvips keeps open after reading it by path.
+const webpPhoto = async (): Promise<string> => {
+  const file = path.join(root, 'photo.webp')
+  await sharp(source).webp().toFile(file)
+  return file
+}
+
+// Opens the stored copy the way the OCR worker does, with sharp's cache on as in the app: Windows
+// then refuses to delete a file libvips still holds. `meanwhile` runs before OCR returns.
+const readCopyDuringOcr = (meanwhile: () => Promise<void> = async () => undefined): void => {
+  sharp.cache(true)
+  vi.mocked(runOcr).mockImplementationOnce(async (picture) => {
+    await prepareImage(picture)
+    await meanwhile()
+    return { text: 'курица', confidence: 77 }
+  })
+}
+
+const tagMatches = (): { label: string; confidence: number }[] =>
+  getDb()
+    .prepare(
+      `SELECT t.label, rt.confidence FROM recipe_tags rt
+       JOIN tags t ON t.id = rt.tag_id ORDER BY t.label`
+    )
+    .all() as { label: string; confidence: number }[]
+
 beforeEach(async () => {
   root = await makeTempDir()
   paths.userData = root
@@ -42,6 +74,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  sharp.cache(false)
   closeDb()
   vi.restoreAllMocks()
   await fs.rm(root, { recursive: true, force: true })
@@ -61,12 +94,15 @@ describe('ingestFile', () => {
     ])
     const [row] = recipeRows()
     expect(row).toMatchObject({
+      type: 'ocr',
+      source_url: null,
       ext: 'jpg',
       width: 800,
       height: 600,
-      ocr_text: 'курица',
-      ocr_lang: 'ru',
-      ocr_conf: 77
+      title: 'курица',
+      text: 'курица',
+      ingredients: null,
+      steps: null
     })
     const thumb = await sharp(path.join(vaultPath, 'thumbs', `${row.id}.webp`)).metadata()
     expect(thumb.width).toBe(512)
@@ -78,11 +114,65 @@ describe('ingestFile', () => {
     })
   })
 
+  it('weighs tags over the title and the text together', async () => {
+    vi.mocked(runOcr).mockResolvedValue({ text: 'Курица\nс печенью', confidence: 77 })
+
+    await ingest(source)
+
+    expect(recipeRows()[0]).toMatchObject({ title: 'Курица', text: 'Курица\nс печенью' })
+    expect(tagMatches()).toEqual([
+      { label: 'Курица', confidence: 1 },
+      { label: 'Печень', confidence: 0.5 }
+    ])
+  })
+
+  it('tags the file name that stands in for a missing title', async () => {
+    const named = path.join(root, 'курица.jpg')
+    await fs.copyFile(source, named)
+    vi.mocked(runOcr).mockResolvedValue({ text: '', confidence: 0 })
+
+    await ingest(named)
+
+    expect(recipeRows()[0]).toMatchObject({ title: 'курица', text: '' })
+    expect(tagMatches()).toEqual([{ label: 'Курица', confidence: 1 }])
+  })
+
   it('reports a duplicate without storing it twice', async () => {
     await ingest(source)
     const events = await ingest(source)
     expect(events.at(-1)).toMatchObject({ status: 'duplicate', recipeId: recipeRows()[0].id })
     expect(recipeRows()).toHaveLength(1)
+  })
+
+  it('reports a duplicate when another ingest stores the same photo first', async () => {
+    const photo = await webpPhoto()
+    let winner: IngestProgress[] = []
+    readCopyDuringOcr(async () => {
+      winner = await ingest(photo)
+    })
+
+    const events = await ingest(photo)
+
+    expect(recipeRows()).toHaveLength(1)
+    const [{ id }] = recipeRows()
+    expect(winner.at(-1)).toEqual({ source: photo, status: 'done', recipeId: id })
+    expect(events.at(-1)).toEqual({ source: photo, status: 'duplicate', recipeId: id })
+    // The winner's picture and thumbnail, both WebP.
+    await expect(vaultFiles()).resolves.toEqual([`${id}.webp`, `${id}.webp`])
+  })
+
+  it('removes its files and reports an error when the recipe cannot be stored', async () => {
+    const photo = await webpPhoto()
+    readCopyDuringOcr()
+    getDb().exec(
+      "CREATE TRIGGER refuse BEFORE INSERT ON recipes BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+    const events = await ingest(photo)
+
+    expect(events.at(-1)).toEqual({ source: photo, status: 'error', error: 'refused' })
+    expect(recipeRows()).toEqual([])
+    await expect(vaultFiles()).resolves.toEqual([])
   })
 
   it('rejects unsupported types', async () => {
@@ -118,6 +208,6 @@ describe('ingestFile', () => {
     const events = await ingest(source)
 
     expect(events.at(-1)?.status).toBe('done')
-    expect(recipeRows()[0]).toMatchObject({ ocr_text: '', ocr_lang: '', ocr_conf: 0 })
+    expect(recipeRows()[0]).toMatchObject({ title: 'photo', text: '' })
   })
 })

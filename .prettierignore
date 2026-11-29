@@ -5,3 +5,5 @@ dist
 test-results
 playwright-report
 coverage
+# third-party pages kept byte for byte (two are windows-1251)
+src/main/web/__tests__/fixtures/*.html

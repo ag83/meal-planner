@@ -85,7 +85,7 @@ export const processImage = async (
 ): Promise<PipelineResult> => {
   const { blocks, lines } = await recognizeBlocksFrom(sessions, await prepareImage(imagePath))
   const text = joinLines(blocksToLines(blocks))
-  // recipes.ocr_conf and the detail screen use a 0-100 scale
+  // 0-100, the same scale blocks.ts uses for word confidence
   const mean =
     lines.length === 0 ? 0 : lines.reduce((sum, r) => sum + r.confidence, 0) / lines.length
   return { text, confidence: mean * 100 }

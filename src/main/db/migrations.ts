@@ -4,25 +4,29 @@ type Migration = (db: Database.Database) => void
 
 // Each entry migrates from version N to N+1.
 // Never edit existing entries — append new ones.
+// Entry 0 was rewritten for vault schema v7 (user_version 1): vault/manager.ts deletes older DBs.
 const MIGRATIONS: Migration[] = [
-  // v0 → v1: initial schema
+  // v0 → v1: the whole schema
   (db) => {
     db.exec(`
       CREATE TABLE recipes (
         id           TEXT    PRIMARY KEY,
-        ext          TEXT    NOT NULL,
-        sha256       TEXT    NOT NULL UNIQUE,
+        type         TEXT    NOT NULL CHECK(type IN ('ocr','web')),
+        source_url   TEXT    UNIQUE,
+        sha256       TEXT    UNIQUE,
+        ext          TEXT,
         width        INTEGER,
         height       INTEGER,
         bytes        INTEGER,
         title        TEXT,
-        notes        TEXT,
-        ocr_lang     TEXT,
-        ocr_text     TEXT,
-        ocr_conf     REAL,
+        text         TEXT,
+        ingredients  TEXT,
+        steps        TEXT,
         created_at   INTEGER NOT NULL,
         updated_at   INTEGER NOT NULL,
-        missing      INTEGER NOT NULL DEFAULT 0
+        missing      INTEGER NOT NULL DEFAULT 0,
+        CHECK (type <> 'web' OR source_url IS NOT NULL),
+        CHECK (type <> 'ocr' OR (sha256 IS NOT NULL AND ext IS NOT NULL))
       );
 
       CREATE TABLE tags (
@@ -43,6 +47,8 @@ const MIGRATIONS: Migration[] = [
         is_primary   INTEGER NOT NULL DEFAULT 0,
         source       TEXT    NOT NULL CHECK(source IN ('builtin','user')),
         disabled     INTEGER NOT NULL DEFAULT 0,
+        -- 'exact' is for forms stemming cannot tell apart (печень/печенье both stem to печен).
+        match_mode   TEXT    NOT NULL DEFAULT 'stem' CHECK(match_mode IN ('stem','exact')),
         UNIQUE(tag_id, lemma)
       );
       CREATE INDEX idx_tag_aliases_lemma ON tag_aliases(lemma) WHERE disabled = 0;
@@ -62,85 +68,16 @@ const MIGRATIONS: Migration[] = [
         PRIMARY KEY (recipe_id, tag_id)
       );
     `)
-  },
-  // v1 → v2: match_mode on aliases, for forms that stemming cannot disambiguate
-  // (печень/печенье both stem to печен).
-  (db) => {
-    db.exec(`
-      ALTER TABLE tag_aliases ADD COLUMN match_mode TEXT NOT NULL DEFAULT 'stem'
-        CHECK(match_mode IN ('stem','exact'));
-    `)
-  },
-  // v1 → v2 seeding is additive, so corrections to built-in rules cannot reach
-  // existing vaults through resources/seed-tags.yaml alone. Lemmas below are the
-  // stemmed forms as stored (перец→перец, масло→масл, соль→сол); they are written
-  // as literals so a future stemmer change cannot silently retarget this migration.
-  // Only source='builtin' rows are touched — user aliases are never disabled here.
-  (db) => {
-    db.exec(`
-      UPDATE tag_aliases SET disabled = 1
-        WHERE source = 'builtin' AND lemma = 'перец'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'bell_pepper');
-
-      UPDATE tag_aliases SET disabled = 1
-        WHERE source = 'builtin' AND lemma = 'масл'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'butter');
-
-      UPDATE tag_aliases SET disabled = 1
-        WHERE source = 'builtin'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'salt');
-
-      UPDATE tags SET disabled = 1 WHERE slug = 'salt' AND source = 'builtin';
-    `)
-  },
-  // v3 → v4: Соус retired in favour of Гриль. Same additive-seed reasoning as v3.
-  (db) => {
-    db.exec(`
-      UPDATE tag_aliases SET disabled = 1
-        WHERE source = 'builtin'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'sauce');
-
-      UPDATE tags SET disabled = 1 WHERE slug = 'sauce' AND source = 'builtin';
-    `)
-  },
-  // v4 → v5: Чёрный перец retired for the same reason as Соль — near-universal in
-  // recipes, so it carries no filtering value.
-  (db) => {
-    db.exec(`
-      UPDATE tag_aliases SET disabled = 1
-        WHERE source = 'builtin'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'black_pepper');
-
-      UPDATE tags SET disabled = 1 WHERE slug = 'black_pepper' AND source = 'builtin';
-    `)
-  },
-  // v5 → v6: recreate the ingredient catalog against a curated 55-word list.
-  // Hard-deletes builtin ingredient tags outside that list — ON DELETE CASCADE
-  // removes their tag_aliases and recipe_tags rows too. This is a deliberate,
-  // one-off exception to the disable-don't-delete pattern used by v2/v4/v5;
-  // see CLAUDE.md. Картофель, Лук, Бекон, Петрушка, and Дрожжи are NOT on the
-  // curated list but are kept deliberately, per explicit user instruction.
-  // Стручковая фасоль becomes its own tag (green_beans), so its alias is
-  // removed from Фасоль; the literal below is the output of
-  // normalizeSurface('стручковая фасоль') at the time this migration was
-  // written, pinned so a future stemmer change cannot silently retarget it.
-  (db) => {
-    db.exec(`
-      DELETE FROM tags WHERE source = 'builtin' AND slug IN (
-        'garlic','carrot','tomato_paste','beet','fish',
-        'butter','oil','flour','sugar','rice','pasta','bread','dill'
-      );
-
-      DELETE FROM tag_aliases
-        WHERE source = 'builtin'
-          AND lemma = 'стручков фасол'
-          AND tag_id = (SELECT id FROM tags WHERE slug = 'beans');
-    `)
   }
 ]
 
 export const runMigrations = (db: Database.Database): void => {
   const version = db.pragma('user_version', { simple: true }) as number
+  if (version > MIGRATIONS.length) {
+    throw new Error(
+      `This database was created by a newer version of Meal Planner (database version ${version}). Please update the app.`
+    )
+  }
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.transaction(() => {
       MIGRATIONS[i](db)

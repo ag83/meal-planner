@@ -14,7 +14,7 @@ const FirstRun = (): React.JSX.Element => {
     try {
       const info = await vault.pick()
       if (info) {
-        navigate('/gallery', { replace: true })
+        navigate('/search', { replace: true })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to open vault folder.')

@@ -1,13 +1,67 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
+import type { Dirent } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 
-import type { IngestProgress } from '../../shared/types'
 import { getDb } from '../db/connection'
-import { ingestFile } from '../ingest/pipeline'
-import { OCR_LANG, runOcr } from '../ocr/worker'
-import { extractTags } from '../tags/matcher'
+import { IMAGE_EXTS, ingestFile, type ProgressCallback } from '../ingest/pipeline'
 import { vaultManager } from '../vault/manager'
+import { electronFetcher } from '../web/electronFetcher'
+import { saveWebRecipe } from '../web/save'
+import { isHttpUrl } from '../web/url'
+
+const parseList = (json: string | null): string[] | null =>
+  json === null ? null : (JSON.parse(json) as string[])
+
+const progressSender = (sender: WebContents): ProgressCallback => {
+  const win = BrowserWindow.fromWebContents(sender)
+  return (p) => win?.webContents.send('ingest:progress', p)
+}
+
+const isInside = (child: string, parent: string): boolean => {
+  const rel = path.relative(parent, child)
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+// Windows can list cloud and deduplicated files as links, so a link is judged by its target.
+const isFileLink = (entry: Dirent, full: string): Promise<boolean> =>
+  entry.isSymbolicLink()
+    ? fs.stat(full).then(
+        (target) => target.isFile(),
+        () => false
+      )
+    : Promise.resolve(false)
+
+// Folder links are not followed, so a link back up the tree cannot loop. The vault is skipped
+// because picking it, or a folder above it, would otherwise re-add its own pictures and
+// thumbnails.
+const listImages = async (
+  dir: string,
+  vaultRoot: string | null,
+  isTop = false
+): Promise<string[]> => {
+  if (vaultRoot && isInside(dir, vaultRoot)) return []
+  let entries: Dirent[]
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch (err) {
+    if (isTop) throw err
+    return []
+  }
+  const found: string[] = []
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      found.push(...(await listImages(full, vaultRoot)))
+    } else if (
+      IMAGE_EXTS.has(path.extname(entry.name).slice(1).toLowerCase()) &&
+      (entry.isFile() || (await isFileLink(entry, full)))
+    ) {
+      found.push(full)
+    }
+  }
+  return found
+}
 
 export const registerRecipeHandlers = (): void => {
   ipcMain.handle('recipes:list', () => {
@@ -16,7 +70,7 @@ export const registerRecipeHandlers = (): void => {
     return db
       .prepare(
         `
-        SELECT r.id, r.ext, r.title,
+        SELECT r.id, r.type, r.ext, r.title,
                r.width, r.height,
                r.created_at AS createdAt,
                COUNT(rt.tag_id) AS tagCount
@@ -46,7 +100,7 @@ export const registerRecipeHandlers = (): void => {
     if (mode === 'and') {
       return db
         .prepare(
-          `SELECT r.id, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
+          `SELECT r.id, r.type, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
                   (SELECT COUNT(*) FROM recipe_tags WHERE recipe_id = r.id) AS tagCount
            FROM recipes r
            WHERE r.missing = 0
@@ -62,7 +116,8 @@ export const registerRecipeHandlers = (): void => {
     } else {
       return db
         .prepare(
-          `SELECT DISTINCT r.id, r.ext, r.title, r.width, r.height, r.created_at AS createdAt,
+          `SELECT DISTINCT r.id, r.type, r.ext, r.title, r.width, r.height,
+                  r.created_at AS createdAt,
                   (SELECT COUNT(*) FROM recipe_tags WHERE recipe_id = r.id) AS tagCount
            FROM recipes r
            JOIN recipe_tags rt ON rt.recipe_id = r.id
@@ -78,10 +133,9 @@ export const registerRecipeHandlers = (): void => {
     if (!vaultManager.getCurrent()) return null
     const db = getDb()
     const recipe = db
-      .prepare(
-        `SELECT id, ext, title, notes, width, height,
-                created_at AS createdAt, updated_at AS updatedAt,
-                ocr_text AS ocrText, ocr_lang AS ocrLang, ocr_conf AS ocrConf
+      .prepare<[string], { ingredients: string | null; steps: string | null }>(
+        `SELECT id, type, ext, title, source_url AS sourceUrl, text, ingredients, steps,
+                width, height, created_at AS createdAt, updated_at AS updatedAt
          FROM recipes WHERE id = ?`
       )
       .get(id)
@@ -95,15 +149,12 @@ export const registerRecipeHandlers = (): void => {
          ORDER BY rt.source DESC, t.label ASC`
       )
       .all(id)
-    return { ...(recipe as object), tags }
-  })
-
-  ipcMain.handle('recipes:update', (_event, id: unknown, patch: unknown) => {
-    if (typeof id !== 'string') throw new Error('Invalid id')
-    const p = patch as { title?: string | null; notes?: string | null }
-    getDb()
-      .prepare('UPDATE recipes SET title = ?, notes = ?, updated_at = ? WHERE id = ?')
-      .run(p.title ?? null, p.notes ?? null, Date.now(), id)
+    return {
+      ...recipe,
+      ingredients: parseList(recipe.ingredients),
+      steps: parseList(recipe.steps),
+      tags
+    }
   })
 
   ipcMain.handle('recipes:setTag', (_event, id: unknown, tagId: unknown, on: unknown) => {
@@ -139,55 +190,20 @@ export const registerRecipeHandlers = (): void => {
     }
   })
 
-  ipcMain.handle('recipes:reOcr', async (_event, id: unknown) => {
-    if (typeof id !== 'string') throw new Error('Invalid id')
-    const vault = vaultManager.getCurrent()
-    if (!vault) throw new Error('No vault open')
-    const db = getDb()
-    const recipe = db
-      .prepare<[string], { ext: string }>('SELECT ext FROM recipes WHERE id = ?')
-      .get(id)
-    if (!recipe) throw new Error('Recipe not found')
-
-    const imagePath = path.join(vault.path, 'pictures', `${id}.${recipe.ext}`)
-    const { text, confidence } = await runOcr(imagePath)
-    const matches = extractTags(db, text)
-
-    db.transaction(() => {
-      db.prepare('UPDATE recipes SET ocr_text=?,ocr_lang=?,ocr_conf=?,updated_at=? WHERE id=?').run(
-        text,
-        OCR_LANG,
-        confidence,
-        Date.now(),
-        id
-      )
-      db.prepare("DELETE FROM recipe_tags WHERE recipe_id=? AND source='ocr'").run(id)
-      const insert = db.prepare(
-        "INSERT OR IGNORE INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,?,'ocr')"
-      )
-      const suppressed = db.prepare(
-        'SELECT 1 FROM recipe_tag_suppressions WHERE recipe_id=? AND tag_id=?'
-      )
-      for (const { tagId, confidence: conf } of matches) {
-        if (!suppressed.get(id, tagId)) insert.run(id, tagId, conf)
-      }
-    })()
-  })
-
   ipcMain.handle('recipes:delete', async (_event, id: unknown) => {
     if (typeof id !== 'string') throw new Error('Invalid id')
     const vault = vaultManager.getCurrent()
     if (!vault) throw new Error('No vault open')
     const db = getDb()
     const recipe = db
-      .prepare<[string], { ext: string }>('SELECT ext FROM recipes WHERE id = ?')
+      .prepare<[string], { ext: string | null }>('SELECT ext FROM recipes WHERE id = ?')
       .get(id)
     if (!recipe) return
-    await Promise.all([
-      fs.unlink(path.join(vault.path, 'pictures', `${id}.${recipe.ext}`)).catch(() => undefined),
-      fs.unlink(path.join(vault.path, 'thumbs', `${id}.webp`)).catch(() => undefined)
-    ])
+    const files = [path.join(vault.path, 'thumbs', `${id}.webp`)]
+    if (recipe.ext) files.push(path.join(vault.path, 'pictures', `${id}.${recipe.ext}`))
+    // A leftover file is harmless; a row whose picture is gone would show as a broken recipe.
     db.prepare('DELETE FROM recipes WHERE id = ?').run(id)
+    await Promise.all(files.map((file) => fs.unlink(file).catch(() => undefined)))
   })
 
   ipcMain.handle('recipes:pickFiles', async (event) => {
@@ -200,6 +216,17 @@ export const registerRecipeHandlers = (): void => {
     return canceled ? [] : filePaths
   })
 
+  ipcMain.handle('recipes:pickFolder', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
+      title: 'Add Folder',
+      properties: ['openDirectory']
+    })
+    if (canceled) return null
+    const vault = vaultManager.getCurrent()
+    return (await listImages(filePaths[0], vault?.path ?? null, true)).sort()
+  })
+
   ipcMain.handle('recipes:ingest', async (event, paths: unknown) => {
     if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) {
       throw new Error('Invalid paths argument')
@@ -209,14 +236,33 @@ export const registerRecipeHandlers = (): void => {
     if (!vault) throw new Error('No vault open')
 
     const db = getDb()
-    const win = BrowserWindow.fromWebContents(event.sender)
-
-    const sendProgress = (p: IngestProgress): void => {
-      win?.webContents.send('ingest:progress', p)
-    }
+    const sendProgress = progressSender(event.sender)
 
     for (const filePath of paths as string[]) {
       await ingestFile(db, vault.path, filePath, sendProgress)
     }
+  })
+
+  ipcMain.handle('recipes:addFromUrl', async (event, url: unknown) => {
+    if (typeof url !== 'string') throw new Error('Invalid url')
+    const vault = vaultManager.getCurrent()
+    if (!vault) throw new Error('No vault open')
+
+    await saveWebRecipe(getDb(), vault.path, url, electronFetcher, progressSender(event.sender))
+  })
+
+  ipcMain.handle('recipes:openSource', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Invalid id')
+    if (!vaultManager.getCurrent()) throw new Error('No vault open')
+
+    const recipe = getDb()
+      .prepare<
+        [string],
+        { sourceUrl: string }
+      >("SELECT source_url AS sourceUrl FROM recipes WHERE id = ? AND type = 'web'")
+      .get(id)
+    // The link opens outside the app, so the scheme is checked again whatever the vault holds.
+    if (!recipe || !isHttpUrl(recipe.sourceUrl)) throw new Error('Recipe has no source link')
+    await shell.openExternal(recipe.sourceUrl)
   })
 }

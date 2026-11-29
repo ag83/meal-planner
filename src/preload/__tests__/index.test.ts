@@ -30,12 +30,13 @@ describe('preload', () => {
       ['recipes', 'list', [], 'recipes:list'],
       ['recipes', 'filterByTags', [[1], 'or'], 'recipes:filterByTags'],
       ['recipes', 'get', ['a'], 'recipes:get'],
-      ['recipes', 'update', ['a', {}], 'recipes:update'],
       ['recipes', 'setTag', ['a', 1, true], 'recipes:setTag'],
-      ['recipes', 'reOcr', ['a'], 'recipes:reOcr'],
       ['recipes', 'delete', ['a'], 'recipes:delete'],
       ['recipes', 'pickFiles', [], 'recipes:pickFiles'],
+      ['recipes', 'pickFolder', [], 'recipes:pickFolder'],
       ['recipes', 'ingest', [['p']], 'recipes:ingest'],
+      ['recipes', 'addFromUrl', ['https://x.test/r'], 'recipes:addFromUrl'],
+      ['recipes', 'openSource', ['a'], 'recipes:openSource'],
       ['tags', 'suggest', ['к', 5], 'tags:suggest'],
       ['tags', 'list', ['user'], 'tags:list'],
       ['tags', 'create', [{}], 'tags:create'],
@@ -51,6 +52,14 @@ describe('preload', () => {
       api[group][method](...args)
       expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(channel, ...args)
     }
+  })
+
+  it('exposes no way to edit a recipe or re-run OCR', async () => {
+    await load(true)
+    const api = electron.contextBridge.exposeInMainWorld.mock.calls[0][1] as Api
+
+    expect(api.recipes).not.toHaveProperty('update')
+    expect(api.recipes).not.toHaveProperty('reOcr')
   })
 
   it('subscribes to ingest progress and unsubscribes the same handler', async () => {

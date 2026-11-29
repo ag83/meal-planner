@@ -14,14 +14,14 @@ const api: Window['api'] = {
     filterByTags: (tagIds: number[], mode: 'and' | 'or') =>
       ipcRenderer.invoke('recipes:filterByTags', tagIds, mode),
     get: (id: string) => ipcRenderer.invoke('recipes:get', id),
-    update: (id: string, patch: { title?: string | null; notes?: string | null }) =>
-      ipcRenderer.invoke('recipes:update', id, patch),
     setTag: (id: string, tagId: number, on: boolean) =>
       ipcRenderer.invoke('recipes:setTag', id, tagId, on),
-    reOcr: (id: string) => ipcRenderer.invoke('recipes:reOcr', id),
     delete: (id: string) => ipcRenderer.invoke('recipes:delete', id),
     pickFiles: () => ipcRenderer.invoke('recipes:pickFiles'),
+    pickFolder: () => ipcRenderer.invoke('recipes:pickFolder'),
     ingest: (paths: string[]) => ipcRenderer.invoke('recipes:ingest', paths),
+    addFromUrl: (url: string) => ipcRenderer.invoke('recipes:addFromUrl', url),
+    openSource: (id: string) => ipcRenderer.invoke('recipes:openSource', id),
     onProgress: (cb: (p: IngestProgress) => void) => {
       const handler = (_: Electron.IpcRendererEvent, p: IngestProgress): void => cb(p)
       ipcRenderer.on('ingest:progress', handler)

@@ -1,3 +1,4 @@
+import fs from 'fs/promises'
 import sharp from 'sharp'
 
 export interface PreparedImage {
@@ -14,7 +15,13 @@ const SKEW_STEP_DEGREES = 0.25
 const SKEW_MIN_DEGREES = 0.5
 const SKEW_MIN_GAIN = 1.02
 
-const rowProfileScore = (dark: Int32Array, darkCount: number, width: number, height: number, degrees: number): number => {
+const rowProfileScore = (
+  dark: Int32Array,
+  darkCount: number,
+  width: number,
+  height: number,
+  degrees: number
+): number => {
   const slope = Math.tan((degrees * Math.PI) / 180)
   const offset = Math.ceil(width * Math.abs(slope))
   const bins = new Float64Array(height + 2 * offset + 1)
@@ -68,8 +75,10 @@ export const rawSharp = (image: PreparedImage): sharp.Sharp =>
 // Decoded once and shared by detection, layout and every line crop: EXIF-upright, alpha
 // flattened onto white, always 3 channels, and levelled when photographed at a slight angle.
 export const prepareImage = async (imagePath: string): Promise<PreparedImage> => {
+  // Given a path, libvips can keep the file open, and Windows then refuses to delete it.
+  const input = await fs.readFile(imagePath)
   const upright = await toRaw(
-    sharp(imagePath).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').removeAlpha()
+    sharp(input).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').removeAlpha()
   )
 
   const analysis = await rawSharp(upright)

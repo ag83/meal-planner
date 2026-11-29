@@ -18,7 +18,9 @@ export const reconcile = async (db: Database.Database, vaultPath: string): Promi
     entries.filter((f) => IMAGE_EXTS.has(path.extname(f).slice(1).toLowerCase()))
   )
 
-  const rows = db.prepare<[], { id: string; ext: string }>('SELECT id, ext FROM recipes').all()
+  const rows = db
+    .prepare<[], { id: string; ext: string }>('SELECT id, ext FROM recipes WHERE ext IS NOT NULL')
+    .all()
 
   const markMissing = db.prepare('UPDATE recipes SET missing = 1 WHERE id = ?')
   const markPresent = db.prepare('UPDATE recipes SET missing = 0 WHERE id = ?')

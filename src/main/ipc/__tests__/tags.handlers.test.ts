@@ -1,6 +1,6 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TagSuggestion, TagWithAliases } from '../../../shared/types'
 import { invoke, makeTempDir, paths } from '../../__tests__/electronMock'
@@ -101,9 +101,29 @@ describe('tag handlers', () => {
     await expect(invoke('tags:update', id, null)).rejects.toThrow('Invalid patch')
   })
 
+  it('counts the recipes carrying each tag', async () => {
+    const chicken = await findTag('Курица')
+    expect(chicken.recipeCount).toBe(0)
+    getDb()
+      .prepare(
+        "INSERT INTO recipes (id,type,ext,sha256,created_at,updated_at) VALUES ('c','ocr','jpg','c',1,1)"
+      )
+      .run()
+    getDb()
+      .prepare(
+        "INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES ('c',?,1,'ocr')"
+      )
+      .run(chicken.id)
+
+    expect((await findTag('Курица')).recipeCount).toBe(1)
+
+    getDb().prepare("DELETE FROM recipes WHERE id='c'").run()
+  })
+
   it('adds aliases and refuses ones owned by another tag', async () => {
     const chicken = await findTag('Курица')
     const liver = await findTag('Печень')
+    await invoke('tags:addAlias', chicken.id, 'цыпленок табака')
     await invoke('tags:addAlias', chicken.id, 'цыпленок табака')
     expect((await findTag('Курица')).aliases.length).toBe(chicken.aliases.length + 1)
 
@@ -142,33 +162,124 @@ describe('tag handlers', () => {
 
     await invoke('tags:delete', builtin.id)
     await invoke('tags:delete', id)
+    expect(getDb().prepare('SELECT * FROM tag_aliases WHERE tag_id=?').all(id)).toEqual([])
     await invoke('tags:delete', 999999)
     await expect(invoke('tags:delete', 'x')).rejects.toThrow('Invalid tag id')
 
     expect((await findTag('Курага')).disabled).toBe(true)
     expect((await allTags()).find((t) => t.id === id)).toBeUndefined()
   })
+})
 
-  it('retags stored OCR text, honouring suppressions', async () => {
-    const chicken = await findTag('Курица')
-    const liver = await findTag('Печень')
-    const insert = getDb().prepare(
-      'INSERT INTO recipes (id,ext,sha256,width,height,ocr_text,created_at,updated_at) VALUES (?,?,?,1,1,?,1,1)'
+describe('tags:retagAll', () => {
+  let chicken: number
+  let liver: number
+  let apricot: number
+
+  beforeAll(async () => {
+    root = await makeTempDir()
+    paths.userData = root
+    await vaultManager.open(path.join(root, 'vault'))
+    chicken = (await findTag('Курица')).id
+    liver = (await findTag('Печень')).id
+    apricot = (await findTag('Курага')).id
+  })
+
+  afterAll(async () => {
+    closeDb()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    getDb().prepare('DELETE FROM recipes').run()
+  })
+
+  const insertPhoto = (id: string, text: string | null): void => {
+    getDb()
+      .prepare(
+        "INSERT INTO recipes (id,type,ext,sha256,text,created_at,updated_at) VALUES (?,'ocr','jpg',?,?,1,1)"
+      )
+      .run(id, id, text)
+  }
+
+  const insertTag = (recipeId: string, tagId: number, source: 'ocr' | 'user'): void => {
+    getDb()
+      .prepare('INSERT INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,1,?)')
+      .run(recipeId, tagId, source)
+  }
+
+  const tagsOf = (recipeId: string): { id: number; source: string }[] =>
+    getDb()
+      .prepare('SELECT tag_id AS id, source FROM recipe_tags WHERE recipe_id=? ORDER BY tag_id')
+      .all(recipeId) as { id: number; source: string }[]
+
+  const idsOf = (recipeId: string): number[] => tagsOf(recipeId).map((t) => t.id)
+
+  it('updates nothing in an empty vault', async () => {
+    await expect(invoke('tags:retagAll')).resolves.toEqual({ updated: 0 })
+  })
+
+  it('retags every recipe from its stored text', async () => {
+    insertPhoto('a', 'курица')
+    insertPhoto('b', 'печень')
+    insertPhoto('none', null)
+
+    await expect(invoke('tags:retagAll')).resolves.toEqual({ updated: 3 })
+
+    expect(idsOf('a')).toEqual([chicken])
+    expect(idsOf('b')).toEqual([liver])
+    expect(idsOf('none')).toEqual([])
+  })
+
+  it('tags a web recipe from its title and text', async () => {
+    getDb()
+      .prepare(
+        `INSERT INTO recipes (id,type,source_url,title,text,created_at,updated_at)
+         VALUES ('web','web','https://example.com/a','Курица','печень',1,1)`
+      )
+      .run()
+
+    await invoke('tags:retagAll')
+
+    expect(idsOf('web')).toHaveLength(2)
+    expect(idsOf('web')).toEqual(expect.arrayContaining([chicken, liver]))
+  })
+
+  it('replaces stale machine tags but keeps user tags', async () => {
+    insertPhoto('a', 'курица')
+    insertTag('a', liver, 'ocr')
+    insertTag('a', apricot, 'user')
+
+    await invoke('tags:retagAll')
+
+    expect(tagsOf('a')).toHaveLength(2)
+    expect(tagsOf('a')).toEqual(
+      expect.arrayContaining([
+        { id: chicken, source: 'ocr' },
+        { id: apricot, source: 'user' }
+      ])
     )
-    insert.run('a', 'jpg', 'a', 'курица и печень')
-    insert.run('empty', 'jpg', 'empty', '')
-    insert.run('none', 'jpg', 'none', null)
+  })
+
+  it('does not bring back a suppressed tag', async () => {
+    insertPhoto('a', 'курица и печень')
     getDb()
       .prepare('INSERT INTO recipe_tag_suppressions (recipe_id,tag_id) VALUES (?,?)')
-      .run('a', chicken.id)
+      .run('a', chicken)
 
-    await expect(invoke('tags:retagAll')).resolves.toEqual({ updated: 1 })
+    await invoke('tags:retagAll')
 
-    const ids = getDb()
-      .prepare("SELECT tag_id AS id FROM recipe_tags WHERE recipe_id='a'")
-      .all()
-      .map((r) => (r as { id: number }).id)
-    expect(ids).toContain(liver.id)
-    expect(ids).not.toContain(chicken.id)
+    expect(idsOf('a')).toEqual([liver])
+  })
+
+  it('picks up an alias added after the recipe', async () => {
+    insertPhoto('a', 'томлёная пулярка')
+    await invoke('tags:retagAll')
+    expect(idsOf('a')).toEqual([])
+
+    await invoke('tags:addAlias', chicken, 'пулярка')
+    await invoke('tags:retagAll')
+
+    expect(idsOf('a')).toEqual([chicken])
   })
 })

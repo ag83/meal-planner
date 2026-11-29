@@ -52,6 +52,19 @@ describe('TagCombobox', () => {
     expect(screen.getByText('Печень')).toBeTruthy()
   })
 
+  it('clears its suggestions when suggesting fails', async () => {
+    render(<TagCombobox selectedIds={new Set()} onSelect={onSelect} />)
+    await userEvent.type(input(), 'к')
+    await screen.findByText('Печень')
+    api.tags.suggest.mockRejectedValue(new Error('No vault open'))
+
+    await userEvent.type(input(), 'у')
+
+    await waitFor(() => expect(screen.queryByText('Печень')).toBeNull())
+    fireEvent.focus(input())
+    expect(screen.queryByText('Печень')).toBeNull()
+  })
+
   it('clears suggestions when the query is emptied', async () => {
     const selected = new Set<number>()
     render(<TagCombobox selectedIds={selected} onSelect={onSelect} />)

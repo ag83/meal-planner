@@ -4,20 +4,23 @@ import type { RecipeSummary } from '../../../shared/types'
 
 interface RecipesState {
   items: RecipeSummary[]
+  // Only the first load shows as loading; later ones refresh the gallery in place.
   loading: boolean
+  loaded: boolean
   load(): Promise<void>
 }
 
-export const useRecipesStore = create<RecipesState>((set) => ({
+export const useRecipesStore = create<RecipesState>((set, get) => ({
   items: [],
   loading: false,
+  loaded: false,
   async load() {
-    set({ loading: true })
+    if (!get().loaded) set({ loading: true })
     try {
       const items = await window.api.recipes.list()
-      set({ items, loading: false })
+      set({ items, loading: false, loaded: true })
     } catch {
-      set({ loading: false })
+      set({ loading: false, loaded: true })
     }
   }
 }))
