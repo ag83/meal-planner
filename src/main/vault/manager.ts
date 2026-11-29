@@ -45,8 +45,11 @@ const readLegacyFiles = (dbPath: string): string[][] => {
   }
 }
 
-const removeRegularFile = async (filePath: string): Promise<void> => {
+// A link, as the folder or as the file, leads to something that may not be the vault's to delete.
+const removeLegacyFile = async (folder: string, name: string): Promise<void> => {
+  const filePath = path.join(folder, name)
   try {
+    if (!(await fs.lstat(folder)).isDirectory()) return
     if (!(await fs.lstat(filePath)).isFile()) return
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
@@ -138,8 +141,8 @@ class VaultManager {
   private async recreateLegacyVault(vaultPath: string, legacy: VaultJson): Promise<VaultJson> {
     closeDbAt(vaultPath)
     const dbPath = path.join(vaultPath, 'meal-planner.db')
-    for (const parts of readLegacyFiles(dbPath)) {
-      await removeRegularFile(path.join(vaultPath, ...parts))
+    for (const [folder, name] of readLegacyFiles(dbPath)) {
+      await removeLegacyFile(path.join(vaultPath, folder), name)
     }
     for (const suffix of ['', '-wal', '-shm']) {
       await fs.rm(`${dbPath}${suffix}`, { force: true })

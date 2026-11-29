@@ -49,7 +49,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 - **FR-V3**: If selected folder is empty → initialize layout (§5) and seed the tag library from `resources/seed-tags.yaml`.
 - **FR-V4**: If selected folder already contains the layout → adopt it; reconcile DB ↔ filesystem (see §3.7).
 - **FR-V5**: User can switch vaults via Settings. The button is disabled while recipes are being added.
-- **FR-V6**: A vault older than schema 7 is **recreated**: the pictures and thumbnails its old database records (`pictures/<id>.<ext>`, `thumbs/<id>.webp`, for well-formed ids and image extensions only) are deleted, then the database with its `-wal`/`-shm`, and a fresh seed is applied. Any other file in the vault folders is left alone, and without a readable old database nothing is deleted from them. No confirmation, no backup.
+- **FR-V6**: A vault older than schema 7 is **recreated**: the pictures and thumbnails its old database records (`pictures/<id>.<ext>`, `thumbs/<id>.webp`, for well-formed ids and image extensions only) are deleted, then the database with its `-wal`/`-shm`, and a fresh seed is applied. Any other file in the vault folders is left alone, nothing is deleted through a `pictures/` or `thumbs/` that is itself a link, and without a readable old database nothing is deleted from them. No confirmation, no backup.
 
 ### 3.2 Recipe ingestion
 

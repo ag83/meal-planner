@@ -112,7 +112,8 @@ migrated.
      table, keep rows whose id matches `^[A-Za-z0-9_-]{12}$` and whose
      ext is jpg, jpeg, png or webp, and unlink `pictures/<id>.<ext>` and
      `thumbs/<id>.webp` when they are regular files. Never recurse, never
-     follow links. With no readable database (missing, corrupt, no
+     follow links: a `pictures/` or `thumbs/` that is itself a link is left
+     untouched. With no readable database (missing, corrupt, no
      `recipes` table) nothing is deleted from `pictures/` or `thumbs/`.
      A vault in the home folder on a case-insensitive file system makes
      `pictures/` the user's own photo library, so emptying the folder is

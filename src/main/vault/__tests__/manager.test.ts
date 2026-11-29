@@ -275,6 +275,24 @@ describe('vaultManager', () => {
     await expect(fs.readFile(path.join(outside, 'precious.jpg'), 'utf-8')).resolves.toBe('kept')
   })
 
+  it.each([
+    ['pictures', 'thumbs'],
+    ['thumbs', 'pictures']
+  ])('deletes nothing through a linked %s folder', async (linked, real) => {
+    await writeLegacyVault({ schemaVersion: 6 })
+    const outside = path.join(root, 'outside')
+    await fs.rename(at(linked), outside)
+    await fs.symlink(outside, at(linked), 'junction')
+    const before = await fs.readdir(outside)
+
+    await expect(vaultManager.open(at())).resolves.toMatchObject({ schemaVersion: 7 })
+
+    await expect(fs.readdir(outside)).resolves.toEqual(before)
+    for (const { id, ext } of RECORDED) {
+      await expect(exists(real, `${id}.${real === 'thumbs' ? 'webp' : ext}`)).resolves.toBe(false)
+    }
+  })
+
   it('releases an open database handle of the same vault before deleting its files', async () => {
     await vaultManager.open(at())
     const stale = getDb()
