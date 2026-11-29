@@ -1,3 +1,4 @@
+import type { Dirent } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
@@ -416,6 +417,46 @@ describe('recipe handlers', () => {
 
     await expect(pickFolder(folder)).resolves.toEqual([path.join(folder, 'a.jpg')])
     await fs.rm(folder, { recursive: true })
+  })
+
+  // Cloud and deduplicated files can be listed as links, yet stat reports an ordinary file.
+  it('includes an image that the folder listing reports as a link', async () => {
+    const folder = path.join(root, 'cloud-photos')
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, 'cloud.jpg'), 'x')
+    await fs.writeFile(path.join(folder, 'cloud.txt'), 'x')
+    const realReaddir = fs.readdir
+    const readdir = vi.spyOn(fs, 'readdir').mockImplementation((async (
+      dir: string,
+      options: never
+    ) => {
+      const entries = (await realReaddir(dir, options)) as unknown as Dirent[]
+      for (const entry of entries) {
+        Object.assign(entry, { isFile: () => false, isSymbolicLink: () => true })
+      }
+      return entries
+    }) as unknown as typeof fs.readdir)
+
+    const picked = await pickFolder(folder)
+    readdir.mockRestore()
+
+    expect(picked).toEqual([path.join(folder, 'cloud.jpg')])
+    await fs.rm(folder, { recursive: true })
+  })
+
+  it('skips a link named like an image that leads to a folder or to nothing', async () => {
+    const folder = path.join(root, 'odd-links')
+    const elsewhere = path.join(root, 'elsewhere')
+    await fs.mkdir(folder)
+    await fs.mkdir(elsewhere)
+    await fs.writeFile(path.join(elsewhere, 'inner.jpg'), 'x')
+    await fs.writeFile(path.join(folder, 'a.jpg'), 'x')
+    await fs.symlink(elsewhere, path.join(folder, 'album.jpg'), 'junction')
+    await fs.symlink(path.join(root, 'nowhere'), path.join(folder, 'gone.jpg'), 'junction')
+
+    await expect(pickFolder(folder)).resolves.toEqual([path.join(folder, 'a.jpg')])
+    await fs.rm(folder, { recursive: true })
+    await fs.rm(elsewhere, { recursive: true })
   })
 
   it('saves a recipe from a url over net.request and reports progress to the window', async () => {

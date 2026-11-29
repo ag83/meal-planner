@@ -23,8 +23,18 @@ const isInside = (child: string, parent: string): boolean => {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
-// Links are not followed, so a link back up the tree cannot loop. The vault is skipped because
-// picking it, or a folder above it, would otherwise re-add its own pictures and thumbnails.
+// Windows can list cloud and deduplicated files as links, so a link is judged by its target.
+const isFileLink = (entry: Dirent, full: string): Promise<boolean> =>
+  entry.isSymbolicLink()
+    ? fs.stat(full).then(
+        (target) => target.isFile(),
+        () => false
+      )
+    : Promise.resolve(false)
+
+// Folder links are not followed, so a link back up the tree cannot loop. The vault is skipped
+// because picking it, or a folder above it, would otherwise re-add its own pictures and
+// thumbnails.
 const listImages = async (
   dir: string,
   vaultRoot: string | null,
@@ -43,7 +53,10 @@ const listImages = async (
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) {
       found.push(...(await listImages(full, vaultRoot)))
-    } else if (entry.isFile() && IMAGE_EXTS.has(path.extname(entry.name).slice(1).toLowerCase())) {
+    } else if (
+      IMAGE_EXTS.has(path.extname(entry.name).slice(1).toLowerCase()) &&
+      (entry.isFile() || (await isFileLink(entry, full)))
+    ) {
       found.push(full)
     }
   }

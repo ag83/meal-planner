@@ -53,7 +53,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 
 ### 3.2 Recipe ingestion
 
-- **FR-I1**: Recipes are added from the **Add** screen: (a) "Add from URL" (input + button), (b) "Add files" → native open dialog, (c) "Add folder" → every accepted image in the folder, recursive, skipping subfolders it cannot read, folder links and anything inside the open vault; a folder without images says so. There is no drag-and-drop.
+- **FR-I1**: Recipes are added from the **Add** screen: (a) "Add from URL" (input + button), (b) "Add files" → native open dialog, (c) "Add folder" → every accepted image in the folder, recursive, skipping subfolders it cannot read, folder links and anything inside the open vault (an image listed as a link counts when its target is a file); a folder without images says so. There is no drag-and-drop.
 - **FR-I2**: Accepted image formats: `jpg`, `jpeg`, `png`, `webp`. HEIC is not supported.
 - **FR-I3**: Photo pipeline per file (`type='ocr'`):
   1. Compute SHA-256 of the file bytes → report a duplicate if a recipe already has that hash.
