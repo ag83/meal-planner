@@ -80,6 +80,8 @@ const Search = (): React.JSX.Element => {
     if (tagFilter.selectedTags.length === 0) {
       shownFilter.current = ''
       setFilteredItems([])
+      // A search still in flight is stale by now, so it will not clear the flag itself.
+      setFilterLoading(false)
       return
     }
     const ids = tagFilter.selectedTags.map((t) => t.id)

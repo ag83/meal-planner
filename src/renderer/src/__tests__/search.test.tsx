@@ -225,6 +225,19 @@ describe('Search', () => {
     await screen.findByText('3 recipes')
   })
 
+  it('stops loading when the filter is cleared while a search is still running', async () => {
+    api.recipes.list.mockResolvedValue(items)
+    api.recipes.filterByTags.mockReturnValue(new Promise(() => {}))
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    renderSearch()
+    await screen.findByText('Loading…')
+
+    await click('Clear all')
+
+    expect(await screen.findByRole('img', { name: 'Борщ' })).toBeTruthy()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
   it('shows a no-match state when filtering fails and clears it', async () => {
     api.recipes.list.mockResolvedValue(items)
     api.recipes.filterByTags.mockRejectedValue(new Error('x'))
