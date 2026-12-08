@@ -13,11 +13,12 @@ export interface ImageMeta {
 export const makeThumbnail = async (
   srcPath: string,
   thumbsDir: string,
-  id: string
+  id: string,
+  options: Pick<sharp.SharpOptions, 'limitInputPixels'> = {}
 ): Promise<ImageMeta> => {
-  const { size: bytes } = await fs.stat(srcPath)
-
-  const image = sharp(srcPath)
+  // Given a path, libvips keeps the file open, and Windows then refuses to delete it.
+  const input = await fs.readFile(srcPath)
+  const image = sharp(input, options)
   const { width, height } = await image.metadata()
 
   await image
@@ -25,5 +26,5 @@ export const makeThumbnail = async (
     .webp({ quality: 80 })
     .toFile(path.join(thumbsDir, `${id}.webp`))
 
-  return { width: width ?? 0, height: height ?? 0, bytes }
+  return { width: width ?? 0, height: height ?? 0, bytes: input.length }
 }

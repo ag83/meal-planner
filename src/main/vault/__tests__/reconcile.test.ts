@@ -24,8 +24,14 @@ afterEach(async () => {
 
 const insertRecipe = (id: string, ext: string): void => {
   db.prepare(
-    `INSERT INTO recipes (id, ext, sha256, created_at, updated_at) VALUES (?,?,?,1,1)`
+    `INSERT INTO recipes (id, type, ext, sha256, created_at, updated_at) VALUES (?,'ocr',?,?,1,1)`
   ).run(id, ext, `sha-${id}`)
+}
+
+const insertWebRecipeWithoutImage = (id: string): void => {
+  db.prepare(
+    `INSERT INTO recipes (id, type, source_url, created_at, updated_at) VALUES (?,'web',?,1,1)`
+  ).run(id, `https://example.com/${id}`)
 }
 
 const getMissing = (id: string): number => {
@@ -72,6 +78,13 @@ describe('reconcile', () => {
     await writePicture('notes.txt')
     await reconcile(db, tmpDir)
     expect(getMissing('abc')).toBe(0)
+  })
+
+  it('ignores recipes without an image', async () => {
+    insertWebRecipeWithoutImage('web')
+    await fs.mkdir(path.join(tmpDir, 'pictures'), { recursive: true })
+    await reconcile(db, tmpDir)
+    expect(getMissing('web')).toBe(0)
   })
 
   it('does not throw when pictures dir is missing', async () => {

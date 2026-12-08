@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import SettingsScreen from '../routes/settings'
+import { useIngestStore } from '../stores/useIngestStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
-import { aTag, aVault, installApi } from './helpers'
+import { useTagFilterStore } from '../stores/useTagFilterStore'
+import { aSuggestion, aTag, aVault, installApi } from './helpers'
 
 let api: ReturnType<typeof installApi>['api']
 
@@ -23,17 +25,16 @@ beforeEach(() => {
   api = installApi().api
   api.tags.list.mockResolvedValue([aTag(), custom])
   useSettingsStore.setState({ theme: 'system', loaded: false })
+  useIngestStore.setState(useIngestStore.getInitialState(), true)
+  useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
 })
 
 afterEach(cleanup)
 
 const renderSettings = async (): Promise<void> => {
   render(
-    <MemoryRouter initialEntries={['/gallery', '/settings']} initialIndex={1}>
-      <Routes>
-        <Route path="/settings" element={<SettingsScreen />} />
-        <Route path="/gallery" element={<p>gallery page</p>} />
-      </Routes>
+    <MemoryRouter initialEntries={['/settings']}>
+      <SettingsScreen />
     </MemoryRouter>
   )
   await screen.findByText('(2 tags)')
@@ -62,6 +63,91 @@ describe('Settings screen', () => {
     await click('Switch vault…')
     expect(await screen.findByText('/new')).toBeTruthy()
     expect(api.tags.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('says why a vault could not be opened, and keeps the current one', async () => {
+    api.vault.pick.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'vault:pick': Error: This vault was created with a newer version of Meal Planner (schema v9). Please update the app."
+      )
+    )
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This vault was created with a newer version of Meal Planner (schema v9). Please update the app.'
+    )
+    expect(screen.getByText('/vault')).toBeTruthy()
+
+    api.vault.pick.mockResolvedValueOnce(aVault('/new'))
+    await click('Switch vault…')
+    await screen.findByText('/new')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('forgets the progress rows and the tag filter of the old vault', async () => {
+    useIngestStore.setState({
+      items: [{ source: '/in/a.jpg', status: 'done', recipeId: 'r1', label: 'a.jpg' }]
+    })
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    api.vault.pick.mockResolvedValueOnce(aVault('/new'))
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    await screen.findByText('/new')
+    expect(useIngestStore.getState().items).toEqual([])
+    expect(useTagFilterStore.getState().selectedTags).toEqual([])
+  })
+
+  it('keeps the progress rows and the tag filter when the switch is cancelled', async () => {
+    useIngestStore.setState({
+      items: [{ source: '/in/a.jpg', status: 'done', recipeId: 'r1', label: 'a.jpg' }]
+    })
+    useTagFilterStore.setState({ selectedTags: [aSuggestion()] })
+    await renderSettings()
+
+    await click('Switch vault…')
+
+    await waitFor(() => expect(api.vault.pick).toHaveBeenCalled())
+    expect(useIngestStore.getState().items).toHaveLength(1)
+    expect(useTagFilterStore.getState().selectedTags).toHaveLength(1)
+  })
+
+  it('holds the vault switch until every add has finished', async () => {
+    const finishers: (() => void)[] = []
+    api.recipes.ingest.mockImplementation(
+      () => new Promise<undefined>((resolve) => finishers.push(() => resolve(undefined)))
+    )
+    await renderSettings()
+    const switcher = screen.getByRole<HTMLButtonElement>('button', { name: 'Switch vault…' })
+    const reason = (): HTMLElement | null => screen.queryByText('Wait until recipes finish adding.')
+    expect(switcher.disabled).toBe(false)
+    expect(reason()).toBeNull()
+
+    let adds!: Promise<void[]>
+    await act(async () => {
+      const { addFiles } = useIngestStore.getState()
+      adds = Promise.all([addFiles(['/in/a.jpg']), addFiles(['/in/b.jpg'])])
+    })
+    expect(switcher.disabled).toBe(true)
+    expect(reason()).toBeTruthy()
+    await userEvent.click(switcher)
+    expect(api.vault.pick).not.toHaveBeenCalled()
+
+    // The queued batch still has to run after the first one settles.
+    await act(async () => finishers[0]())
+    expect(switcher.disabled).toBe(true)
+
+    await act(async () => {
+      finishers[1]()
+      await adds
+    })
+    expect(switcher.disabled).toBe(false)
+    expect(reason()).toBeNull()
+    await userEvent.click(switcher)
+    expect(api.vault.pick).toHaveBeenCalled()
   })
 
   it('changes the theme', async () => {
@@ -198,9 +284,14 @@ describe('Settings screen', () => {
     expect(screen.getByRole('button', { name: '+ Add new tag' })).toBeTruthy()
   })
 
-  it('navigates back', async () => {
+  it('leaves navigation to the tab bar', async () => {
     await renderSettings()
-    await click('← Back')
-    expect(screen.getByText('gallery page')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Switch vault…' })).toBeTruthy()
+  })
+
+  it('describes re-tagging in terms of stored recipe text', async () => {
+    await renderSettings()
+    expect(screen.getByText(/over stored recipe text/)).toBeTruthy()
   })
 })

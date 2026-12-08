@@ -17,10 +17,12 @@ export const extractTags = (db: Database.Database, ocrText: string): TagMatch[] 
   if (stems.length === 0) return []
 
   const lookupStem = db.prepare<[string], { tag_id: number }>(
-    "SELECT tag_id FROM tag_aliases WHERE lemma = ? AND disabled = 0 AND match_mode = 'stem' LIMIT 1"
+    `SELECT a.tag_id FROM tag_aliases a JOIN tags t ON t.id = a.tag_id
+     WHERE a.lemma = ? AND a.disabled = 0 AND t.disabled = 0 AND a.match_mode = 'stem' LIMIT 1`
   )
   const lookupExact = db.prepare<[string], { tag_id: number }>(
-    "SELECT tag_id FROM tag_aliases WHERE lemma = ? AND disabled = 0 AND match_mode = 'exact' LIMIT 1"
+    `SELECT a.tag_id FROM tag_aliases a JOIN tags t ON t.id = a.tag_id
+     WHERE a.lemma = ? AND a.disabled = 0 AND t.disabled = 0 AND a.match_mode = 'exact' LIMIT 1`
   )
 
   const counts = new Map<number, number>()

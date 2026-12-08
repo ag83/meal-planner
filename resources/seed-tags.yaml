@@ -3,18 +3,17 @@
 # aliases: alternative surface forms (Russian); the primary label is always included automatically.
 
 # ── Ingredients ─────────────────────────────────────────────────────────────
-# The ingredient catalog below is the curated v6 list (see migrations.ts,
-# v5 -> v6). Earlier builtin ingredient tags not on this list — Чеснок,
-# Морковь, Сливочное масло, Растительное масло, Мука, Сахар, Рис, Макароны,
-# Хлеб, Укроп, Томатная паста, Свёкла, and the generic Рыба catch-all — were
-# hard-deleted by that migration, joining Соль (migration v3) and Чёрный
-# перец (migration v5) among tags retired from earlier seed revisions.
-# Картофель, Лук, Бекон, Петрушка, and Дрожжи are NOT on the curated 55-word
-# list this catalog is otherwise built from, but were deliberately kept at
-# explicit user request (across two rounds of follow-up) — do not fold them
-# back into a future retirement pass without checking with the user first.
-# This file only ever adds tags additively, so a retirement always needs a
-# paired migration — see CLAUDE.md pitfalls.
+# The ingredient catalog below is built from a curated 55-word list. Earlier
+# builtin ingredient tags not on it — Чеснок, Морковь, Сливочное масло,
+# Растительное масло, Мука, Сахар, Рис, Макароны, Хлеб, Укроп, Томатная паста,
+# Свёкла, and the generic Рыба catch-all — are deliberately absent, as are the
+# retired Соль and Чёрный перец.
+# Картофель, Лук, Бекон, Петрушка, and Дрожжи are NOT on that list, but were
+# deliberately kept at explicit user request (across two rounds of follow-up) —
+# do not fold them into a future retirement pass without checking with the user
+# first.
+# Seeding an existing vault only ever adds, so a retirement also needs a
+# migration that disables the old rows — see CLAUDE.md pitfalls.
 
 - slug: avocado
   label: Авокадо
@@ -294,7 +293,7 @@
     - китайская капуста
 
 # Not on the curated 55-word list — kept deliberately at explicit user
-# request. See migrations.ts v5 -> v6 and the file header comment above.
+# request. See the file header comment above.
 - slug: potato
   label: Картофель
   kind: ingredient
@@ -606,8 +605,7 @@
     - мангал
     - мангале
 
-# Соус deliberately omitted — superseded by Гриль above. Migration v4 disables it
-# in vaults that already have it.
+# Соус deliberately omitted — superseded by Гриль above.
 
 - slug: drink
   label: Напиток

@@ -8,7 +8,7 @@ const Root = (): React.JSX.Element => {
 
   useEffect(() => {
     vault.getCurrent().then((info) => {
-      navigate(info ? '/gallery' : '/first-run', { replace: true })
+      navigate(info ? '/search' : '/first-run', { replace: true })
     })
   }, [navigate])
 

@@ -11,7 +11,7 @@ import type {
 
 export const aVault = (path = '/vault'): VaultInfo => ({
   path,
-  schemaVersion: 6,
+  schemaVersion: 7,
   createdAt: 0,
   appVersion: '0.1.0',
   isNew: false
@@ -19,6 +19,7 @@ export const aVault = (path = '/vault'): VaultInfo => ({
 
 export const aSummary = (patch: Partial<RecipeSummary> = {}): RecipeSummary => ({
   id: 'r1',
+  type: 'ocr',
   ext: 'jpg',
   title: 'Борщ',
   width: 100,
@@ -30,16 +31,17 @@ export const aSummary = (patch: Partial<RecipeSummary> = {}): RecipeSummary => (
 
 export const aRecipe = (patch: Partial<RecipeFull> = {}): RecipeFull => ({
   id: 'r1',
+  type: 'ocr',
   ext: 'jpg',
   title: 'Борщ',
-  notes: 'заметка',
+  sourceUrl: null,
   width: 100,
   height: 80,
   createdAt: 0,
   updatedAt: 0,
-  ocrText: 'свекла',
-  ocrLang: 'ru',
-  ocrConf: 87.6,
+  text: 'свекла',
+  ingredients: null,
+  steps: null,
   tags: [
     { tagId: 1, label: 'Курица', kind: 'ingredient', source: 'ocr', confidence: 1 },
     { tagId: 2, label: 'Суп', kind: 'dish_type', source: 'user', confidence: 1 }
@@ -71,6 +73,26 @@ export const aTag = (patch: Partial<TagWithAliases> = {}): TagWithAliases => ({
   ...patch
 })
 
+// jsdom has no layout: give the virtualizer a viewport and report a width.
+export const stubLayout = (): void => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(600)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        this.callback(
+          [{ target, contentRect: { width: 600 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        )
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  )
+}
+
 export const installApi = () => {
   const progress: { emit: (p: IngestProgress) => void } = { emit: () => undefined }
   const api = {
@@ -84,12 +106,13 @@ export const installApi = () => {
       list: vi.fn(async (): Promise<RecipeSummary[]> => []),
       filterByTags: vi.fn(async (): Promise<RecipeSummary[]> => []),
       get: vi.fn(async (): Promise<RecipeFull | null> => aRecipe()),
-      update: vi.fn(async () => undefined),
       setTag: vi.fn(async () => undefined),
-      reOcr: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
       pickFiles: vi.fn(async (): Promise<string[]> => []),
+      pickFolder: vi.fn(async (): Promise<string[] | null> => null),
       ingest: vi.fn(async () => undefined),
+      addFromUrl: vi.fn(async () => undefined),
+      openSource: vi.fn(async () => undefined),
       onProgress: vi.fn((cb: (p: IngestProgress) => void) => {
         progress.emit = cb
         return () => undefined

@@ -24,12 +24,13 @@ declare global {
         list(): Promise<RecipeSummary[]>
         filterByTags(tagIds: number[], mode: 'and' | 'or'): Promise<RecipeSummary[]>
         get(id: string): Promise<RecipeFull | null>
-        update(id: string, patch: { title?: string | null; notes?: string | null }): Promise<void>
         setTag(id: string, tagId: number, on: boolean): Promise<void>
-        reOcr(id: string): Promise<void>
         delete(id: string): Promise<void>
         pickFiles(): Promise<string[]>
+        pickFolder(): Promise<string[] | null>
         ingest(paths: string[]): Promise<void>
+        addFromUrl(url: string): Promise<void>
+        openSource(id: string): Promise<void>
         onProgress(cb: (p: IngestProgress) => void): () => void
       }
       tags: {

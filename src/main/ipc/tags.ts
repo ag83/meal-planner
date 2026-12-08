@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 
 import { getDb } from '../db/connection'
+import { applyMachineTags, machineTagText } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
 import { normalizeTokens } from '../tags/normalize'
 import { vaultManager } from '../vault/manager'
@@ -260,34 +261,16 @@ export const registerTagHandlers = (): void => {
     const allRecipes = db
       .prepare<
         [],
-        { id: string; ocr_text: string | null }
-      >('SELECT id, ocr_text FROM recipes WHERE ocr_text IS NOT NULL')
+        { id: string; title: string | null; text: string | null }
+      >('SELECT id, title, text FROM recipes')
       .all()
 
-    let updated = 0
-
     db.transaction(() => {
-      const deleteOcr = db.prepare("DELETE FROM recipe_tags WHERE recipe_id=? AND source='ocr'")
-      const isSuppressed = db.prepare<[string, number], { n: number }>(
-        'SELECT 1 AS n FROM recipe_tag_suppressions WHERE recipe_id=? AND tag_id=?'
-      )
-      const insert = db.prepare(
-        "INSERT OR IGNORE INTO recipe_tags (recipe_id,tag_id,confidence,source) VALUES (?,?,?,'ocr')"
-      )
-
-      for (const recipe of allRecipes) {
-        if (!recipe.ocr_text) continue
-        const matches = extractTags(db, recipe.ocr_text)
-        deleteOcr.run(recipe.id)
-        for (const { tagId, confidence } of matches) {
-          if (!isSuppressed.get(recipe.id, tagId)) {
-            insert.run(recipe.id, tagId, confidence)
-          }
-        }
-        updated++
+      for (const { id, title, text } of allRecipes) {
+        applyMachineTags(db, id, extractTags(db, machineTagText(title, text)))
       }
     })()
 
-    return { updated }
+    return { updated: allRecipes.length }
   })
 }

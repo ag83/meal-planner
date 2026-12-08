@@ -1,22 +1,22 @@
 import type Database from 'better-sqlite3'
-import crypto from 'crypto'
 import fs from 'fs/promises'
 import path from 'path'
 
 import type { IngestProgress } from '../../shared/types'
-import { OCR_LANG, runOcr } from '../ocr/worker'
+import { isUniqueViolation } from '../db/errors'
+import { titleFromOcr } from '../ocr/title'
+import { runOcr } from '../ocr/worker'
+import { removeFiles } from '../services/files'
 import { hashFile } from '../services/hasher'
+import { generateId } from '../services/id'
 import { makeThumbnail } from '../services/thumbnailer'
+import { applyMachineTags, machineTagText } from '../tags/apply'
 import { extractTags } from '../tags/matcher'
 
 export type { IngestProgress }
 export type ProgressCallback = (p: IngestProgress) => void
 
-const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
-
-const generateId = (): string => {
-  return crypto.randomBytes(9).toString('base64url')
-}
+export const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
 
 export const ingestFile = async (
   db: Database.Database,
@@ -26,24 +26,23 @@ export const ingestFile = async (
 ): Promise<void> => {
   const ext = path.extname(srcPath).slice(1).toLowerCase()
   if (!IMAGE_EXTS.has(ext)) {
-    onProgress({ filePath: srcPath, status: 'error', error: `Unsupported type: .${ext}` })
+    onProgress({ source: srcPath, status: 'error', error: `Unsupported type: .${ext}` })
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'hashing' })
+  onProgress({ source: srcPath, status: 'hashing' })
   let sha256: string
   try {
     sha256 = await hashFile(srcPath)
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: String(err) })
+    onProgress({ source: srcPath, status: 'error', error: String(err) })
     return
   }
 
-  const dup = db
-    .prepare<[string], { id: string }>('SELECT id FROM recipes WHERE sha256 = ?')
-    .get(sha256)
+  const findByHash = db.prepare<[string], { id: string }>('SELECT id FROM recipes WHERE sha256 = ?')
+  const dup = findByHash.get(sha256)
   if (dup) {
-    onProgress({ filePath: srcPath, status: 'duplicate', recipeId: dup.id })
+    onProgress({ source: srcPath, status: 'duplicate', recipeId: dup.id })
     return
   }
 
@@ -52,15 +51,15 @@ export const ingestFile = async (
   const thumbsDir = path.join(vaultPath, 'thumbs')
   const destPath = path.join(picturesDir, `${id}.${ext}`)
 
-  onProgress({ filePath: srcPath, status: 'copying' })
+  onProgress({ source: srcPath, status: 'copying' })
   try {
     await fs.copyFile(srcPath, destPath)
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: String(err) })
+    onProgress({ source: srcPath, status: 'error', error: String(err) })
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'thumbnail' })
+  onProgress({ source: srcPath, status: 'thumbnail' })
   let width = 0,
     height = 0,
     bytes = 0
@@ -70,44 +69,47 @@ export const ingestFile = async (
     height = meta.height
     bytes = meta.bytes
   } catch (err) {
-    onProgress({ filePath: srcPath, status: 'error', error: `Thumbnail failed: ${err}` })
+    onProgress({ source: srcPath, status: 'error', error: `Thumbnail failed: ${err}` })
     await fs.unlink(destPath).catch(() => undefined)
     return
   }
 
-  onProgress({ filePath: srcPath, status: 'ocr' })
-  let ocrText = ''
-  let ocrConf = 0
-  let ocrLang = ''
+  onProgress({ source: srcPath, status: 'ocr' })
+  let text = ''
   try {
-    const result = await runOcr(destPath)
-    ocrText = result.text
-    ocrConf = result.confidence
-    ocrLang = OCR_LANG
+    text = (await runOcr(destPath)).text
   } catch (err) {
     // OCR failure is non-fatal — recipe is still saved without text
     console.warn(`[ingest] OCR failed for ${id}:`, err)
   }
 
-  onProgress({ filePath: srcPath, status: 'tagging' })
-  const matches = extractTags(db, ocrText)
-
-  const now = Date.now()
-  db.transaction(() => {
-    db.prepare(
+  onProgress({ source: srcPath, status: 'tagging' })
+  try {
+    const title = titleFromOcr(text, path.basename(srcPath))
+    const matches = extractTags(db, machineTagText(title, text))
+    const now = Date.now()
+    db.transaction(() => {
+      db.prepare(
+        `
+        INSERT INTO recipes (id, type, sha256, ext, width, height, bytes, title, text, created_at, updated_at)
+        VALUES (@id, 'ocr', @sha256, @ext, @width, @height, @bytes, @title, @text, @now, @now)
       `
-      INSERT INTO recipes (id, ext, sha256, width, height, bytes, ocr_lang, ocr_text, ocr_conf, created_at, updated_at)
-      VALUES (@id, @ext, @sha256, @width, @height, @bytes, @ocrLang, @ocrText, @ocrConf, @now, @now)
-    `
-    ).run({ id, ext, sha256, width, height, bytes, ocrLang, ocrText, ocrConf, now })
-
-    const insertTag = db.prepare(
-      "INSERT OR IGNORE INTO recipe_tags (recipe_id, tag_id, confidence, source) VALUES (@recipeId, @tagId, @confidence, 'ocr')"
-    )
-    for (const { tagId, confidence } of matches) {
-      insertTag.run({ recipeId: id, tagId, confidence })
+      ).run({ id, sha256, ext, width, height, bytes, title, text, now })
+      applyMachineTags(db, id, matches)
+    })()
+  } catch (err) {
+    await removeFiles([destPath, path.join(thumbsDir, `${id}.webp`)])
+    // The same photo can be stored by someone else while this copy is being read.
+    const winner = isUniqueViolation(err) ? findByHash.get(sha256) : undefined
+    if (winner) {
+      onProgress({ source: srcPath, status: 'duplicate', recipeId: winner.id })
+    } else {
+      const error = err instanceof Error ? err.message : String(err)
+      onProgress({ source: srcPath, status: 'error', error })
     }
-  })()
+    return
+  }
 
-  onProgress({ filePath: srcPath, status: 'done', recipeId: id })
+  // Outside the try: a failing listener must not remove the files of a stored recipe.
+  onProgress({ source: srcPath, status: 'done', recipeId: id })
 }
