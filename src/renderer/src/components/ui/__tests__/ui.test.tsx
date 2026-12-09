@@ -75,6 +75,13 @@ describe('form controls', () => {
     expect(screen.getByLabelText('n').className).toContain('aria-invalid:shadow-error-ring')
   })
 
+  it('Input keeps the focus ring while invalid, so a keyboard user still sees where they are', () => {
+    render(<Input aria-invalid="true" aria-label="n" />)
+    expect(screen.getByLabelText('n').className).toContain(
+      'aria-invalid:focus-visible:shadow-focus'
+    )
+  })
+
   it('Input has a compact size', () => {
     render(<Input size="sm" aria-label="n" />)
     expect(screen.getByLabelText('n').className).toContain('h-8')

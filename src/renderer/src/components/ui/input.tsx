@@ -4,7 +4,7 @@ import React from 'react'
 import { cn } from '../../lib/utils'
 
 export const fieldVariants = cva(
-  'w-full min-w-0 bg-surface text-ink shadow-edge-strong outline-none placeholder:text-hint focus-visible:shadow-focus aria-invalid:shadow-error-ring disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ash',
+  'w-full min-w-0 bg-surface text-ink shadow-edge-strong outline-none placeholder:text-hint focus-visible:shadow-focus aria-invalid:shadow-error-ring aria-invalid:focus-visible:shadow-focus disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ash',
   {
     variants: {
       size: { default: 'h-11 px-3 text-body', sm: 'h-8 px-2 text-small' }
