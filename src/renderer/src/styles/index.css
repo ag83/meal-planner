@@ -7,6 +7,10 @@
   /* Square everywhere: no radius scale to reach for. */
   --radius-*: initial;
 
+  /* Only the system's colours and shadows exist; a stock palette class would silently render nothing. */
+  --color-*: initial;
+  --shadow-*: initial;
+
   --color-salt: #f7f7f7;
   --color-white: #ffffff;
   --color-rice: #eeeeee;
