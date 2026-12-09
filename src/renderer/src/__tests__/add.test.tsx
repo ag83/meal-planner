@@ -56,6 +56,11 @@ describe('Add screen', () => {
     expect(screen.queryByText('Progress')).toBeNull()
   })
 
+  it('labels the url field', () => {
+    renderAdd()
+    expect(screen.getByLabelText('Add from URL')).toBe(field())
+  })
+
   it('adds the trimmed url and empties the field', async () => {
     renderAdd()
     await userEvent.type(field(), '  https://example.com/ragu  ')
