@@ -49,7 +49,8 @@ const click = (name: string): Promise<void> => userEvent.click(screen.getByRole(
 
 const confirmDelete = async (): Promise<void> => {
   await click('Delete')
-  await userEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1])
+  const dialog = await screen.findByRole('alertdialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }))
 }
 
 const main = (): HTMLElement => screen.getByTestId('recipe-main')
@@ -253,8 +254,32 @@ describe('Detail', () => {
     await loaded()
     await click('Delete')
     await click('Cancel')
-    expect(screen.queryByText('Delete this recipe?')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(api.recipes.delete).not.toHaveBeenCalled()
+  })
+
+  it('closes the dialog on Escape without deleting', async () => {
+    await loaded()
+    await click('Delete')
+    await screen.findByRole('alertdialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(api.recipes.delete).not.toHaveBeenCalled()
+  })
+
+  it('deletes once when the confirm button is pressed twice', async () => {
+    let finish!: () => void
+    api.recipes.delete.mockReturnValue(
+      new Promise<undefined>((resolve) => (finish = () => resolve(undefined)))
+    )
+    await loaded()
+    await click('Delete')
+    const dialog = await screen.findByRole('alertdialog')
+    const confirm = within(dialog).getByRole('button', { name: 'Delete' })
+    await userEvent.click(confirm)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Deleting…' }))
+    expect(api.recipes.delete).toHaveBeenCalledTimes(1)
+    await act(async () => finish())
   })
 
   it('deletes after confirmation', async () => {
@@ -309,7 +334,8 @@ describe('Detail when the recipe id changes', () => {
 
     const next = deferred()
     api.recipes.get.mockReturnValue(next.promise)
-    await nextRecipe()
+    // The open dialog makes the page inert, so only code can navigate away from it.
+    fireEvent.click(screen.getByRole('link', { name: 'next recipe', hidden: true }))
 
     expect(api.recipes.get).toHaveBeenLastCalledWith('r2')
     expect(screen.getByText('Loading…')).toBeTruthy()
