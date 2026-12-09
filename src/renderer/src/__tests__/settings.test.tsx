@@ -169,6 +169,16 @@ describe('Settings screen', () => {
     expect(screen.getByText('Курица')).toBeTruthy()
   })
 
+  it('marks the active kind filter with aria-pressed', async () => {
+    await renderSettings()
+    const pressed = (name: string): string | null =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed')
+    expect([pressed('All'), pressed('Custom')]).toEqual(['true', 'false'])
+
+    await click('Custom')
+    expect([pressed('All'), pressed('Custom')]).toEqual(['false', 'true'])
+  })
+
   it('disables, re-enables and deletes tags', async () => {
     await renderSettings()
     await clickTitle('Disable')

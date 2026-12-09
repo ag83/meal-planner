@@ -1,6 +1,13 @@
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import React, { useCallback, useEffect, useState } from 'react'
 
 import type { TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
+import { Alert } from '../components/ui/alert'
+import { Badge, tagKindTone } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { Card } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { errorMessage } from '../lib/errors'
 import { tags, vault } from '../lib/ipc'
 import { useIngestStore } from '../stores/useIngestStore'
@@ -17,12 +24,14 @@ const KIND_LABEL: Record<TagKind, string> = {
 
 const KIND_ORDER: TagKind[] = ['ingredient', 'dish_type', 'cuisine', 'user']
 
-const KIND_BADGE: Record<TagKind, string> = {
-  ingredient: 'bg-emerald-100 text-emerald-700',
-  dish_type: 'bg-amber-100 text-amber-700',
-  cuisine: 'bg-sky-100 text-sky-700',
-  user: 'bg-violet-100 text-violet-700'
-}
+const SECTION_TITLE = 'text-overline font-bold uppercase tracking-[0.08em] text-muted'
+
+const iconProps = {
+  size: 16,
+  strokeLinecap: 'square',
+  strokeLinejoin: 'miter',
+  'aria-hidden': true
+} as const
 
 // ── Alias row ─────────────────────────────────────────────────────────────────
 
@@ -34,24 +43,27 @@ const AliasItem = ({
   onRemove: (id: number) => void
 }): React.JSX.Element => {
   return (
-    <li className="flex items-center justify-between py-0.5">
+    <li className="flex items-center justify-between">
       <span
-        className={`font-mono text-xs ${alias.disabled ? 'text-stone-300 line-through' : 'text-stone-600'}`}
+        className={`font-mono text-[13px] ${alias.disabled ? 'text-hint line-through' : 'text-muted'}`}
       >
         {alias.lemma}
-        {alias.isPrimary && <span className="ml-1 text-stone-400">(primary)</span>}
+        {alias.isPrimary && <span className="ml-1 text-hint">(primary)</span>}
         {alias.source === 'user' && !alias.isPrimary && (
-          <span className="ml-1 text-violet-400">(custom)</span>
+          <span className="ml-1 text-aubergine-600">(custom)</span>
         )}
       </span>
       {!alias.isPrimary && !alias.disabled && (
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => onRemove(alias.id)}
-          className="ml-2 text-xs text-stone-300 hover:text-red-500"
+          className="ml-2 px-2"
           title="Remove alias"
+          aria-label="Remove alias"
         >
-          ✕
-        </button>
+          <X {...iconProps} />
+        </Button>
       )}
     </li>
   )
@@ -121,11 +133,12 @@ const TagRow = ({
   )
 
   return (
-    <div className={`border-b border-stone-100 last:border-0 ${tag.disabled ? 'opacity-50' : ''}`}>
-      <div className="flex items-center gap-2 py-2 px-3 hover:bg-stone-50">
+    <div className={`shadow-divider last:shadow-none ${tag.disabled ? 'opacity-60' : ''}`}>
+      <div className="flex items-center gap-2 px-3 py-1.5 hover:bg-surface-subtle">
         {/* Label */}
         {editingLabel ? (
-          <input
+          <Input
+            size="sm"
             autoFocus
             value={labelInput}
             onChange={(e) => setLabelInput(e.target.value)}
@@ -137,11 +150,11 @@ const TagRow = ({
                 setEditingLabel(false)
               }
             }}
-            className="flex-1 rounded border border-stone-300 px-1.5 py-0.5 text-sm focus:outline-none focus:ring-1 focus:ring-stone-400"
+            className="flex-1"
           />
         ) : (
           <span
-            className="flex-1 cursor-pointer text-sm text-stone-800 hover:text-stone-600"
+            className="flex-1 cursor-pointer text-small font-semibold text-ink hover:text-muted"
             onDoubleClick={() => setEditingLabel(true)}
             title="Double-click to edit"
           >
@@ -150,48 +163,54 @@ const TagRow = ({
         )}
 
         {/* Kind badge */}
-        <span
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${KIND_BADGE[tag.kind as TagKind]}`}
-        >
+        <Badge tone={tagKindTone[tag.kind as TagKind]} className="h-5 px-2 text-xs">
           {KIND_LABEL[tag.kind as TagKind]}
-        </span>
+        </Badge>
 
         {/* Recipe count */}
-        <span className="w-8 text-right text-xs text-stone-400">{tag.recipeCount}</span>
+        <span className="w-8 text-right text-xs tabular-nums text-hint">{tag.recipeCount}</span>
 
         {/* Expand toggle */}
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setExpanded((v) => !v)}
-          className="text-xs text-stone-300 hover:text-stone-600"
+          className="px-2"
           title="Show aliases"
+          aria-label="Show aliases"
+          aria-expanded={expanded}
         >
-          {expanded ? '▲' : '▼'}
-        </button>
+          {expanded ? <ChevronUp {...iconProps} /> : <ChevronDown {...iconProps} />}
+        </Button>
 
         {/* Disable / enable */}
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={handleToggleDisable}
-          className={`text-xs ${tag.disabled ? 'text-emerald-500 hover:text-emerald-700' : 'text-stone-300 hover:text-amber-500'}`}
+          className={tag.disabled ? 'text-basil-800' : undefined}
           title={tag.disabled ? 'Enable' : 'Disable'}
         >
           {tag.disabled ? 'Enable' : 'Disable'}
-        </button>
+        </Button>
 
         {/* Delete (user tags only) */}
         {tag.source === 'user' && (
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={handleDelete}
-            className="text-xs text-stone-300 hover:text-red-500"
+            className="text-beetroot-600 hover:text-beetroot-800"
             title="Delete tag"
           >
             Delete
-          </button>
+          </Button>
         )}
       </div>
 
       {/* Aliases panel */}
       {expanded && (
-        <div className="border-t border-stone-100 bg-stone-50 px-6 py-2">
+        <div className="bg-bg px-6 py-2 shadow-divider">
           <ul className="mb-2 space-y-0.5">
             {tag.aliases.map((a) => (
               <AliasItem key={a.id} alias={a} onRemove={handleRemoveAlias} />
@@ -200,7 +219,8 @@ const TagRow = ({
 
           {addingAlias ? (
             <div className="flex items-center gap-2">
-              <input
+              <Input
+                size="sm"
                 autoFocus
                 value={aliasInput}
                 onChange={(e) => {
@@ -216,35 +236,32 @@ const TagRow = ({
                   }
                 }}
                 placeholder="e.g. томат"
-                className="flex-1 rounded border border-stone-200 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-stone-300"
+                className="flex-1"
               />
-              <button
-                onClick={handleAddAlias}
-                className="rounded bg-stone-700 px-2 py-1 text-xs text-white hover:bg-stone-600"
-              >
+              <Button size="sm" onClick={handleAddAlias}>
                 Add
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setAddingAlias(false)
                   setAliasInput('')
                   setAliasError('')
                 }}
-                className="text-xs text-stone-400 hover:text-stone-600"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           ) : (
-            <button
-              onClick={() => setAddingAlias(true)}
-              className="text-xs text-stone-400 hover:text-stone-700"
-            >
+            <Button variant="link" size="sm" onClick={() => setAddingAlias(true)} className="px-0">
               + Add alias
-            </button>
+            </Button>
           )}
 
-          {aliasError && <p className="mt-1 text-xs text-red-500">{aliasError}</p>}
+          {aliasError && (
+            <p className="mt-1 text-[13px] font-semibold text-beetroot-600">{aliasError}</p>
+          )}
         </div>
       )}
     </div>
@@ -293,71 +310,65 @@ const AddTagForm = ({
 
   if (!open) {
     return (
-      <button
-        onClick={() => setOpen(true)}
-        className="mt-3 text-sm text-stone-400 hover:text-stone-700"
-      >
+      <Button variant="link" onClick={() => setOpen(true)} className="mt-3 px-0">
         + Add new tag
-      </button>
+      </Button>
     )
   }
 
   return (
-    <div className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
-      <p className="mb-3 text-xs font-medium uppercase tracking-wide text-stone-400">New tag</p>
+    <Card className="mt-3 p-4">
+      <p className={`mb-3 ${SECTION_TITLE}`}>New tag</p>
       <div className="space-y-2">
         <div className="flex gap-2">
-          <input
+          <Input
             autoFocus
+            aria-invalid={error ? true : undefined}
             value={label}
             onChange={(e) => {
               setLabel(e.target.value)
               setError('')
             }}
             placeholder="Label (e.g. Авокадо)"
-            className="flex-1 rounded-lg border border-stone-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
+            className="flex-1"
           />
-          <select
+          <NativeSelect
+            aria-label="Kind"
             value={kind}
             onChange={(e) => setKind(e.target.value as TagKind)}
-            className="rounded-lg border border-stone-200 px-2 py-1.5 text-sm focus:outline-none"
+            className="w-auto"
           >
             {KIND_ORDER.map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
-        <input
+        <Input
           value={aliasInput}
           onChange={(e) => setAliasInput(e.target.value)}
           placeholder="Aliases (comma-separated, e.g. авокадо, avocado)"
-          className="w-full rounded-lg border border-stone-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
         />
-        {error && <p className="text-xs text-red-500">{error}</p>}
+        {error && <p className="text-[13px] font-semibold text-beetroot-600">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => {
               setOpen(false)
               setLabel('')
               setAliasInput('')
               setError('')
             }}
-            className="rounded-lg px-3 py-1.5 text-sm text-stone-500 hover:bg-stone-50"
           >
             Cancel
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={saving}
-            className="rounded-lg bg-stone-800 px-3 py-1.5 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-50"
-          >
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving}>
             {saving ? 'Creating…' : 'Create'}
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -445,92 +456,81 @@ const SettingsScreen = (): React.JSX.Element => {
       <div className="mx-auto max-w-2xl space-y-8 p-6">
         {/* ── Vault ── */}
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Vault
-          </h2>
-          <div className="rounded-xl border border-stone-200 bg-white p-4">
+          <h2 className={`mb-3 ${SECTION_TITLE}`}>Vault</h2>
+          <Card className="p-4">
             {vaultPath ? (
-              <p className="mb-3 break-all font-mono text-xs text-stone-600">{vaultPath}</p>
+              <p className="mb-3 break-all font-mono text-[13px] text-muted">{vaultPath}</p>
             ) : (
-              <p className="mb-3 text-sm text-stone-400">No vault loaded</p>
+              <p className="mb-3 text-small text-hint">No vault loaded</p>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => vault.openFolder()}
-                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
-              >
+              <Button variant="secondary" onClick={() => vault.openFolder()}>
                 Open folder
-              </button>
-              <button
-                disabled={adding}
-                onClick={handleSwitchVault}
-                className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-              >
+              </Button>
+              <Button variant="secondary" disabled={adding} onClick={handleSwitchVault}>
                 Switch vault…
-              </button>
+              </Button>
               {adding && (
-                <span className="text-xs text-stone-400">Wait until recipes finish adding.</span>
+                <span className="text-small font-normal text-hint">
+                  Wait until recipes finish adding.
+                </span>
               )}
             </div>
             {vaultError && (
-              <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
+              <Alert role="alert" className="mt-3">
                 {vaultError}
-              </p>
+              </Alert>
             )}
-          </div>
+          </Card>
         </section>
 
         {/* ── Maintenance ── */}
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Maintenance
-          </h2>
-          <div className="rounded-xl border border-stone-200 bg-white p-4">
-            <div className="flex items-center justify-between">
+          <h2 className={`mb-3 ${SECTION_TITLE}`}>Maintenance</h2>
+          <Card className="p-4">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium text-stone-700">Re-tag all recipes</p>
-                <p className="mt-0.5 text-xs text-stone-400">
+                <p className="text-small font-semibold text-ink">Re-tag all recipes</p>
+                <p className="mt-0.5 text-[13px] font-normal text-muted">
                   Re-runs the tag matcher over stored recipe text using the current library. No
                   re-OCR.
                 </p>
-                {retagResult !== null && (
-                  <p className="mt-1 text-xs text-emerald-600">
-                    Done — {retagResult} recipe{retagResult !== 1 ? 's' : ''} updated.
-                  </p>
-                )}
               </div>
-              <button
-                onClick={handleRetagAll}
-                disabled={retagging}
-                className="ml-4 flex-shrink-0 rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-200 disabled:opacity-50"
-              >
+              <Button variant="secondary" onClick={handleRetagAll} disabled={retagging}>
                 {retagging ? 'Running…' : 'Re-tag all'}
-              </button>
+              </Button>
             </div>
-          </div>
+            {retagResult !== null && (
+              <Alert variant="info" role="status" className="mt-3">
+                Done — {retagResult} recipe{retagResult !== 1 ? 's' : ''} updated.
+              </Alert>
+            )}
+          </Card>
         </section>
 
         {/* ── Tag library ── */}
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+            <h2 className={SECTION_TITLE}>
               Tag library
               {!tagsLoading && (
-                <span className="ml-2 font-normal normal-case text-stone-400">
+                <span className="ml-2 font-normal normal-case tracking-normal text-hint">
                   ({tagList.length} tags)
                 </span>
               )}
             </h2>
             {/* Kind filter */}
-            <div className="flex gap-1">
+            <div className="flex shadow-edge-strong">
               {(['all', ...KIND_ORDER] as const).map((k) => (
                 <button
                   key={k}
+                  type="button"
+                  aria-pressed={kindFilter === k}
                   onClick={() => setKindFilter(k)}
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                  className={`h-8 cursor-pointer px-3 text-small font-semibold outline-none transition-colors focus-visible:shadow-focus ${
                     kindFilter === k
-                      ? 'bg-stone-800 text-white'
-                      : 'text-stone-500 hover:bg-stone-100'
+                      ? 'bg-selected text-white'
+                      : 'bg-surface text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   {k === 'all' ? 'All' : KIND_LABEL[k]}
@@ -540,7 +540,7 @@ const SettingsScreen = (): React.JSX.Element => {
           </div>
 
           {tagsLoading ? (
-            <div className="flex h-24 items-center justify-center text-sm text-stone-400">
+            <div className="flex h-24 items-center justify-center text-small text-hint">
               Loading…
             </div>
           ) : (
@@ -550,17 +550,12 @@ const SettingsScreen = (): React.JSX.Element => {
                 const group = groupedTags[k]
                 if (group.length === 0) return null
                 return (
-                  <div
-                    key={k}
-                    className="rounded-xl border border-stone-200 bg-white overflow-hidden"
-                  >
-                    <div className="border-b border-stone-100 bg-stone-50 px-3 py-1.5">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${KIND_BADGE[k]}`}
-                      >
+                  <Card key={k} className="overflow-hidden">
+                    <div className="flex items-center gap-2 bg-surface-subtle px-3 py-1.5 shadow-divider">
+                      <Badge tone={tagKindTone[k]} className="h-5 px-2 text-xs">
                         {KIND_LABEL[k]}
-                      </span>
-                      <span className="ml-2 text-xs text-stone-400">{group.length}</span>
+                      </Badge>
+                      <span className="text-xs tabular-nums text-hint">{group.length}</span>
                     </div>
                     {group.map((tag) => (
                       <TagRow
@@ -570,7 +565,7 @@ const SettingsScreen = (): React.JSX.Element => {
                         onDeleted={handleTagDeleted}
                       />
                     ))}
-                  </div>
+                  </Card>
                 )
               })}
 
