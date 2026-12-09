@@ -4,6 +4,9 @@ import { Link } from 'react-router-dom'
 
 import type { RecipeSummary } from '../../../shared/types'
 import { TagCombobox } from '../components/TagCombobox'
+import { Badge, tagKindTone } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { NativeSelect } from '../components/ui/native-select'
 import { recipes, vault } from '../lib/ipc'
 import { useRecipesStore } from '../stores/useRecipesStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
@@ -14,7 +17,7 @@ const RecipeCard = ({ item }: { item: RecipeSummary }): React.JSX.Element => {
   return (
     <Link
       to={`/recipe/${item.id}`}
-      className="group relative min-w-0 flex-1 overflow-hidden rounded-xl bg-stone-100"
+      className="group relative min-w-0 flex-1 overflow-hidden bg-surface text-ink shadow-raised outline-none focus-visible:shadow-focus"
     >
       {item.ext ? (
         <img
@@ -25,14 +28,14 @@ const RecipeCard = ({ item }: { item: RecipeSummary }): React.JSX.Element => {
         />
       ) : (
         <div className="flex h-full items-center justify-center p-3">
-          <span className="line-clamp-5 break-words text-center text-sm font-medium text-stone-700">
+          <span className="line-clamp-5 break-words text-center text-body font-semibold">
             {item.title ?? 'Untitled recipe'}
           </span>
         </div>
       )}
       {item.tagCount > 0 && (
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2 pb-2 pt-6">
-          <span className="text-xs text-white/90">
+        <div className="absolute inset-x-0 bottom-0 bg-pepper/80 px-2 py-1">
+          <span className="text-[13px] font-semibold tabular-nums text-white">
             {item.tagCount} {item.tagCount === 1 ? 'tag' : 'tags'}
           </span>
         </div>
@@ -147,51 +150,48 @@ const Search = (): React.JSX.Element => {
     <div className="flex h-full flex-col">
       {/* Count and sort */}
       {store.items.length > 0 && (
-        <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-stone-200 px-5">
-          <span className="text-sm text-stone-400">
+        <div className="flex h-11 flex-shrink-0 items-center justify-between bg-surface px-5 shadow-divider">
+          <span className="text-small text-hint">
             {totalCount > 0 && `${totalCount} recipe${totalCount !== 1 ? 's' : ''}`}
           </span>
           {store.items.length > 1 && (
-            <select
+            <NativeSelect
+              size="sm"
+              aria-label="Sort recipes"
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
-              className="rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 focus:outline-none"
+              className="w-auto"
             >
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>
               <option value="title">Title A–Z</option>
-            </select>
+            </NativeSelect>
           )}
         </div>
       )}
 
       {/* Tag filter bar */}
-      <div className="flex-shrink-0 border-b border-stone-200 bg-white px-5 py-2">
+      <div className="flex-shrink-0 bg-surface px-5 py-2 shadow-divider">
         <div className="flex items-center gap-2">
           <TagCombobox selectedIds={selectedIds} onSelect={tagFilter.addTag} />
 
           {tagFilter.selectedTags.length >= 2 && (
-            <div className="flex flex-shrink-0 items-center rounded-lg border border-stone-200 text-xs">
-              <button
-                onClick={() => tagFilter.setMode('and')}
-                className={`rounded-l-lg px-2.5 py-1.5 font-medium transition-colors ${
-                  tagFilter.mode === 'and'
-                    ? 'bg-stone-800 text-white'
-                    : 'text-stone-500 hover:bg-stone-50'
-                }`}
-              >
-                AND
-              </button>
-              <button
-                onClick={() => tagFilter.setMode('or')}
-                className={`rounded-r-lg px-2.5 py-1.5 font-medium transition-colors ${
-                  tagFilter.mode === 'or'
-                    ? 'bg-stone-800 text-white'
-                    : 'text-stone-500 hover:bg-stone-50'
-                }`}
-              >
-                OR
-              </button>
+            <div className="flex flex-shrink-0 items-center shadow-edge-strong">
+              {(['and', 'or'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={tagFilter.mode === mode}
+                  onClick={() => tagFilter.setMode(mode)}
+                  className={`h-8 cursor-pointer px-3 text-small font-semibold outline-none transition-colors focus-visible:shadow-focus ${
+                    tagFilter.mode === mode
+                      ? 'bg-selected text-white'
+                      : 'bg-surface text-ink hover:bg-surface-subtle'
+                  }`}
+                >
+                  {mode.toUpperCase()}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -200,26 +200,21 @@ const Search = (): React.JSX.Element => {
         {tagFilter.selectedTags.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {tagFilter.selectedTags.map((tag) => (
-              <span
-                key={tag.id}
-                className="flex items-center gap-1 rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-white"
-              >
+              <Badge key={tag.id} tone={tagKindTone[tag.kind]}>
                 {tag.label}
                 <button
+                  type="button"
                   onClick={() => tagFilter.removeTag(tag.id)}
-                  className="ml-0.5 opacity-70 hover:opacity-100"
+                  className="ml-0.5 cursor-pointer outline-none hover:opacity-70 focus-visible:shadow-focus"
                   aria-label={`Remove ${tag.label}`}
                 >
                   ×
                 </button>
-              </span>
+              </Badge>
             ))}
-            <button
-              onClick={tagFilter.clear}
-              className="text-xs text-stone-400 hover:text-stone-600"
-            >
+            <Button variant="link" size="sm" onClick={tagFilter.clear}>
               Clear all
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -231,33 +226,27 @@ const Search = (): React.JSX.Element => {
           {/* Empty state */}
           {ready && !isLoading && sortedItems.length === 0 && store.items.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <p className="text-stone-500">No recipes yet.</p>
-              <Link
-                to="/add"
-                className="text-sm text-stone-600 underline underline-offset-2 hover:text-stone-800"
-              >
-                Add recipes
-              </Link>
+              <p className="text-muted">No recipes yet.</p>
+              <Button asChild variant="link">
+                <Link to="/add">Add recipes</Link>
+              </Button>
             </div>
           )}
 
           {/* No results for current filter */}
           {ready && !isLoading && sortedItems.length === 0 && store.items.length > 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <p className="text-stone-500">No recipes match the selected tags</p>
-              <button
-                onClick={tagFilter.clear}
-                className="text-xs text-stone-400 underline underline-offset-2 hover:text-stone-600"
-              >
+              <p className="text-muted">No recipes match the selected tags</p>
+              <Button variant="link" size="sm" onClick={tagFilter.clear}>
                 Clear filter
-              </button>
+              </Button>
             </div>
           )}
 
           {/* Loading skeleton */}
           {isLoading && (
             <div className="flex h-40 items-center justify-center">
-              <span className="text-sm text-stone-400">Loading…</span>
+              <span className="text-small text-hint">Loading…</span>
             </div>
           )}
 
