@@ -127,13 +127,8 @@ export const installApi = () => {
       removeAlias: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
       retagAll: vi.fn(async () => ({ updated: 2 }))
-    },
-    settings: {
-      get: vi.fn(async () => ({ theme: 'system' as const })),
-      update: vi.fn(async () => undefined)
     }
   }
   window.api = api
-  window.matchMedia = vi.fn(() => ({ matches: false }) as MediaQueryList)
   return { api, progress }
 }

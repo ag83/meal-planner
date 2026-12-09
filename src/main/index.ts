@@ -3,7 +3,6 @@ import { app, BrowserWindow, protocol, shell } from 'electron'
 import { join } from 'path'
 
 import { registerRecipeHandlers } from './ipc/recipes'
-import { registerSettingsHandlers } from './ipc/settings'
 import { registerTagHandlers } from './ipc/tags'
 import { registerVaultHandlers } from './ipc/vault'
 import { terminateOcrPool } from './ocr/worker'
@@ -56,7 +55,6 @@ app.whenReady().then(async () => {
   registerVaultHandlers()
   registerRecipeHandlers()
   registerTagHandlers()
-  registerSettingsHandlers()
   registerThumbProtocol()
 
   // Pre-load vault from persisted config. If this fails the renderer's

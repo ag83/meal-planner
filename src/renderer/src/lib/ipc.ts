@@ -3,7 +3,6 @@ import type {
   IngestProgress,
   RecipeFull,
   RecipeSummary,
-  Settings,
   TagKind,
   TagSuggestion,
   TagWithAliases,
@@ -48,9 +47,4 @@ export const tags = {
   removeAlias: (aliasId: number): Promise<void> => window.api.tags.removeAlias(aliasId),
   delete: (id: number): Promise<void> => window.api.tags.delete(id),
   retagAll: (): Promise<{ updated: number }> => window.api.tags.retagAll()
-}
-
-export const settings = {
-  get: (): Promise<Settings> => window.api.settings.get(),
-  update: (patch: Partial<Settings>): Promise<void> => window.api.settings.update(patch)
 }

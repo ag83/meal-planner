@@ -420,6 +420,16 @@ describe('vaultManager', () => {
     ).resolves.toEqual({ theme: 'dark', vaultPath: at() })
   })
 
+  it('still loads the remembered vault when config.json holds the removed theme key', async () => {
+    await vaultManager.open(at())
+    await fs.writeFile(
+      path.join(root, 'config.json'),
+      JSON.stringify({ vaultPath: at(), theme: 'dark' })
+    )
+
+    await expect(vaultManager.loadFromConfig()).resolves.toMatchObject({ path: at() })
+  })
+
   it('surfaces a corrupt vault.json', async () => {
     await fs.writeFile(path.join(root, 'vault.json'), '{nope')
     await expect(vaultManager.open(root)).rejects.toThrow()

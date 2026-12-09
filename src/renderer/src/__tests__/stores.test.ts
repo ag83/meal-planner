@@ -2,10 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RecipeSummary } from '../../../shared/types'
-import { recipes, settings, tags, vault } from '../lib/ipc'
+import { recipes, tags, vault } from '../lib/ipc'
 import { useIngestStore } from '../stores/useIngestStore'
 import { useRecipesStore } from '../stores/useRecipesStore'
-import { useSettingsStore } from '../stores/useSettingsStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
 import { aSuggestion, aSummary, installApi } from './helpers'
 
@@ -16,7 +15,6 @@ beforeEach(() => {
   ;({ api, progress } = installApi())
   document.documentElement.className = ''
   useRecipesStore.setState({ items: [], loading: false, loaded: false })
-  useSettingsStore.setState({ theme: 'system', loaded: false })
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
   useIngestStore.setState(useIngestStore.getInitialState(), true)
 })
@@ -51,27 +49,6 @@ describe('useRecipesStore', () => {
     finish([])
     await refresh
     expect(useRecipesStore.getState().items).toEqual([])
-  })
-})
-
-describe('useSettingsStore', () => {
-  const isDark = (): boolean => document.documentElement.classList.contains('dark')
-
-  it('loads settings and follows the system preference', async () => {
-    vi.mocked(window.matchMedia).mockReturnValue({ matches: true } as MediaQueryList)
-    await useSettingsStore.getState().load()
-    expect(useSettingsStore.getState().loaded).toBe(true)
-    expect(isDark()).toBe(true)
-  })
-
-  it('applies explicit themes on update', async () => {
-    await useSettingsStore.getState().update({ theme: 'dark' })
-    expect(isDark()).toBe(true)
-    await useSettingsStore.getState().update({ theme: 'light' })
-    expect(isDark()).toBe(false)
-    await useSettingsStore.getState().update({})
-    expect(useSettingsStore.getState().theme).toBe('light')
-    expect(api.settings.update).toHaveBeenCalledTimes(3)
   })
 })
 
@@ -314,9 +291,7 @@ describe('ipc facade', () => {
       tags.addAlias(1, 'a'),
       tags.removeAlias(1),
       tags.delete(1),
-      tags.retagAll(),
-      settings.get(),
-      settings.update({})
+      tags.retagAll()
     ])
     recipes.onProgress(callback)
 

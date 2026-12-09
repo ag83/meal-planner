@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react'
 
-import type { Settings, TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
+import type { TagAlias, TagKind, TagWithAliases } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { tags, vault } from '../lib/ipc'
 import { useIngestStore } from '../stores/useIngestStore'
-import { useSettingsStore } from '../stores/useSettingsStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
 
 // ── Kind labels ───────────────────────────────────────────────────────────────
@@ -365,7 +364,6 @@ const AddTagForm = ({
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 const SettingsScreen = (): React.JSX.Element => {
-  const store = useSettingsStore()
   // Switching closes the database an add is writing to, and sends queued batches to the new vault.
   const adding = useIngestStore((s) => s.running)
 
@@ -379,12 +377,11 @@ const SettingsScreen = (): React.JSX.Element => {
 
   useEffect(() => {
     vault.getCurrent().then((v) => setVaultPath(v?.path ?? null))
-    if (!store.loaded) store.load()
     tags.list().then((t) => {
       setTagList(t)
       setTagsLoading(false)
     })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleSwitchVault = useCallback(async () => {
     setVaultError(null)
@@ -402,13 +399,6 @@ const SettingsScreen = (): React.JSX.Element => {
       setVaultError(errorMessage(err))
     }
   }, [])
-
-  const handleThemeChange = useCallback(
-    async (theme: Settings['theme']) => {
-      await store.update({ theme })
-    },
-    [store]
-  )
 
   const handleRetagAll = useCallback(async () => {
     setRetagging(true)
@@ -487,27 +477,6 @@ const SettingsScreen = (): React.JSX.Element => {
                 {vaultError}
               </p>
             )}
-          </div>
-        </section>
-
-        {/* ── Preferences ── */}
-        <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Preferences
-          </h2>
-          <div className="rounded-xl border border-stone-200 bg-white divide-y divide-stone-100">
-            <div className="flex items-center justify-between px-4 py-3">
-              <label className="text-sm text-stone-700">Theme</label>
-              <select
-                value={store.theme}
-                onChange={(e) => handleThemeChange(e.target.value as Settings['theme'])}
-                className="rounded-lg border border-stone-200 px-2 py-1 text-sm focus:outline-none"
-              >
-                <option value="system">System default</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </div>
           </div>
         </section>
 

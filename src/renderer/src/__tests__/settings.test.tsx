@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import SettingsScreen from '../routes/settings'
 import { useIngestStore } from '../stores/useIngestStore'
-import { useSettingsStore } from '../stores/useSettingsStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
 import { aSuggestion, aTag, aVault, installApi } from './helpers'
 
@@ -24,7 +23,6 @@ const custom = aTag({
 beforeEach(() => {
   api = installApi().api
   api.tags.list.mockResolvedValue([aTag(), custom])
-  useSettingsStore.setState({ theme: 'system', loaded: false })
   useIngestStore.setState(useIngestStore.getInitialState(), true)
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
 })
@@ -148,19 +146,6 @@ describe('Settings screen', () => {
     expect(reason()).toBeNull()
     await userEvent.click(switcher)
     expect(api.vault.pick).toHaveBeenCalled()
-  })
-
-  it('changes the theme', async () => {
-    await renderSettings()
-    await userEvent.selectOptions(screen.getByDisplayValue('System default'), 'dark')
-    expect(api.settings.update).toHaveBeenCalledWith({ theme: 'dark' })
-    expect(document.documentElement.classList.contains('dark')).toBe(true)
-  })
-
-  it('does not reload settings already loaded', async () => {
-    useSettingsStore.setState({ loaded: true })
-    await renderSettings()
-    expect(api.settings.get).not.toHaveBeenCalled()
   })
 
   it.each([
