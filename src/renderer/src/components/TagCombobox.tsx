@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { TagKind, TagSuggestion } from '../../../shared/types'
 import { tags as tagsIpc } from '../lib/ipc'
+import { Badge, tagKindTone } from './ui/badge'
+import { Input } from './ui/input'
 
 // ── Debounce ────────────────────────────────────────────────────────────────
 
@@ -21,13 +23,6 @@ const KIND_LABEL: Record<TagKind, string> = {
   dish_type: 'блюдо',
   cuisine: 'кухня',
   user: 'моё'
-}
-
-const KIND_COLOR: Record<TagKind, string> = {
-  ingredient: 'bg-emerald-100 text-emerald-700',
-  dish_type: 'bg-amber-100 text-amber-700',
-  cuisine: 'bg-sky-100 text-sky-700',
-  user: 'bg-violet-100 text-violet-700'
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -94,9 +89,9 @@ export const TagCombobox = ({
 
   return (
     <div ref={containerRef} className="relative min-w-0 flex-1">
-      <input
+      <Input
         ref={inputRef}
-        type="text"
+        size="sm"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
@@ -106,11 +101,10 @@ export const TagCombobox = ({
           if (suggestions.length > 0) setOpen(true)
         }}
         placeholder={placeholder}
-        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-stone-700 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-300"
       />
 
       {open && suggestions.length > 0 && (
-        <ul className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg bg-white shadow-lg ring-1 ring-stone-200">
+        <ul className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto bg-surface shadow-floating">
           {suggestions.map((tag) => (
             <li
               key={tag.id}
@@ -118,16 +112,14 @@ export const TagCombobox = ({
                 e.preventDefault() // prevent input blur before click fires
                 handleSelect(tag)
               }}
-              className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-stone-50"
+              className="flex cursor-pointer items-center gap-2 px-3 py-2 text-small hover:bg-surface-subtle"
             >
-              <span className="flex-1 font-medium text-stone-800">{tag.label}</span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs ${KIND_COLOR[tag.kind]}`}
-              >
+              <span className="flex-1 font-semibold text-ink">{tag.label}</span>
+              <Badge tone={tagKindTone[tag.kind]} className="h-5 shrink-0 px-1.5 text-xs">
                 {KIND_LABEL[tag.kind]}
-              </span>
+              </Badge>
               {tag.recipeCount > 0 && (
-                <span className="shrink-0 text-xs text-stone-400">{tag.recipeCount}</span>
+                <span className="shrink-0 text-xs tabular-nums text-hint">{tag.recipeCount}</span>
               )}
             </li>
           ))}

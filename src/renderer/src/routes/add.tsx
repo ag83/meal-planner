@@ -2,6 +2,11 @@ import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { IngestStatus } from '../../../shared/types'
+import { Alert } from '../components/ui/alert'
+import { Button } from '../components/ui/button'
+import { Card } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
 import { errorMessage } from '../lib/errors'
 import { recipes } from '../lib/ipc'
 import { type ProgressItem, useIngestStore } from '../stores/useIngestStore'
@@ -23,40 +28,39 @@ const STATUS_LABEL: Record<IngestStatus, string> = {
 }
 
 const STATUS_COLOR: Record<IngestStatus, string> = {
-  hashing: 'text-stone-400',
-  copying: 'text-stone-400',
-  thumbnail: 'text-stone-400',
-  ocr: 'text-amber-500',
-  tagging: 'text-amber-500',
-  fetching: 'text-stone-400',
-  extracting: 'text-amber-500',
-  image: 'text-stone-400',
-  done: 'text-emerald-600',
-  duplicate: 'text-sky-500',
-  error: 'text-red-500'
+  hashing: 'text-hint',
+  copying: 'text-hint',
+  thumbnail: 'text-hint',
+  ocr: 'text-saffron-800',
+  tagging: 'text-saffron-800',
+  fetching: 'text-hint',
+  extracting: 'text-saffron-800',
+  image: 'text-hint',
+  done: 'text-basil-800',
+  duplicate: 'text-aubergine-600',
+  error: 'text-beetroot-600'
 }
+
+const SECTION_TITLE = 'text-overline font-bold uppercase tracking-[0.08em] text-muted'
 
 const ProgressRow = ({ item }: { item: ProgressItem }): React.JSX.Element => {
   return (
-    <li className="px-4 py-2">
+    <li className="px-4 py-2 shadow-divider">
       <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate text-sm text-stone-700" title={item.source}>
+        <span className="min-w-0 flex-1 truncate text-small text-ink" title={item.source}>
           {item.label}
         </span>
-        <span className={`shrink-0 text-xs font-medium ${STATUS_COLOR[item.status]}`}>
+        <span className={`shrink-0 text-[13px] font-semibold ${STATUS_COLOR[item.status]}`}>
           {STATUS_LABEL[item.status]}
         </span>
         {item.recipeId && (item.status === 'done' || item.status === 'duplicate') && (
-          <Link
-            to={`/recipe/${item.recipeId}`}
-            className="shrink-0 text-xs text-stone-500 underline underline-offset-2 hover:text-stone-800"
-          >
-            Open
-          </Link>
+          <Button asChild variant="link" size="sm" className="shrink-0 px-0">
+            <Link to={`/recipe/${item.recipeId}`}>Open</Link>
+          </Button>
         )}
       </div>
       {item.status === 'error' && item.error && (
-        <p className="mt-0.5 break-words text-xs text-red-500">{item.error}</p>
+        <p className="mt-0.5 break-words text-[13px] text-beetroot-600">{item.error}</p>
       )}
     </li>
   )
@@ -73,30 +77,24 @@ const ProgressList = (): React.JSX.Element | null => {
 
   return (
     <section>
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">
-        Progress
-      </h2>
-      <div className="rounded-xl border border-stone-200 bg-white">
-        <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2">
-          <span className="text-xs font-medium text-stone-600">
+      <h2 className={`mb-3 ${SECTION_TITLE}`}>Progress</h2>
+      <Card>
+        <div className="flex items-center justify-between px-4 py-2 shadow-divider">
+          <span className="text-small font-semibold text-ink">
             {running ? 'Adding recipes…' : summary}
           </span>
           {!running && (
-            <button
-              onClick={dismiss}
-              aria-label="Dismiss"
-              className="text-xs text-stone-400 hover:text-stone-600"
-            >
+            <Button variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss">
               ✕
-            </button>
+            </Button>
           )}
         </div>
-        <ul className="divide-y divide-stone-100">
+        <ul>
           {items.map((item) => (
             <ProgressRow key={item.source} item={item} />
           ))}
         </ul>
-      </div>
+      </Card>
     </section>
   )
 }
@@ -137,66 +135,53 @@ const AddScreen = (): React.JSX.Element => {
     }
   }
 
-  const secondaryButton =
-    'rounded-lg border border-stone-200 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100'
-
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-8 p-6">
         <form onSubmit={handleSubmit}>
-          <label
-            htmlFor="recipe-url"
-            className="mb-3 block text-xs font-semibold uppercase tracking-wide text-stone-400"
-          >
+          <Label htmlFor="recipe-url" className={`mb-3 block ${SECTION_TITLE}`}>
             Add from URL
-          </label>
+          </Label>
           <div className="flex gap-2">
             {/* Not type="url": the browser would reject an address typed without its scheme. */}
-            <input
+            <Input
               id="recipe-url"
               type="text"
               inputMode="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://…"
-              className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-700 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-300"
+              className="flex-1"
             />
-            <button
-              type="submit"
-              disabled={!url.trim()}
-              className="rounded-lg bg-stone-800 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-50"
-            >
+            <Button type="submit" disabled={!url.trim()}>
               Add
-            </button>
+            </Button>
           </div>
         </form>
 
         <div>
           <div className="flex gap-2">
-            <button onClick={() => handlePick(recipes.pickFiles)} className={secondaryButton}>
+            <Button variant="secondary" onClick={() => handlePick(recipes.pickFiles)}>
               Add files
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() =>
                 handlePick(recipes.pickFolder, 'No JPG, PNG or WebP images in that folder.')
               }
-              className={secondaryButton}
             >
               Add folder
-            </button>
+            </Button>
           </div>
           {pickNotice && (
-            <p
-              role="status"
-              className="mt-3 rounded-md bg-stone-100 px-4 py-2 text-sm text-stone-600"
-            >
+            <Alert variant="info" role="status" className="mt-3">
               {pickNotice}
-            </p>
+            </Alert>
           )}
           {pickError && (
-            <p role="alert" className="mt-3 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">
+            <Alert role="alert" className="mt-3">
               {pickError}
-            </p>
+            </Alert>
           )}
         </div>
 

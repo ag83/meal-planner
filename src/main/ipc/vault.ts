@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 
 import { vaultManager } from '../vault/manager'
 
@@ -20,5 +20,10 @@ export const registerVaultHandlers = (): void => {
       throw new Error('Invalid vault path')
     }
     return vaultManager.open(vaultPath)
+  })
+
+  ipcMain.handle('vault:openFolder', async (): Promise<void> => {
+    const current = vaultManager.getCurrent()
+    if (current) await shell.openPath(current.path)
   })
 }

@@ -13,15 +13,15 @@ const Layout = (): React.JSX.Element => {
   const currentTab = pathname.startsWith('/recipe/') ? '/search' : pathname
 
   return (
-    <div className="flex h-screen flex-col bg-stone-50">
-      <header className="flex h-12 flex-shrink-0 items-center border-b border-stone-200 bg-white px-5">
-        <nav className="flex gap-1">
+    <div className="flex h-screen flex-col bg-bg">
+      <header className="flex h-12 flex-shrink-0 items-center bg-surface px-5 shadow-divider">
+        <nav className="flex h-full gap-1">
           {TABS.map(({ to, label }) => (
             <Link
               key={to}
               to={to}
               aria-current={currentTab === to ? 'page' : undefined}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-stone-500 transition-colors hover:bg-stone-100 aria-[current=page]:bg-stone-800 aria-[current=page]:text-white"
+              className="flex h-full items-center px-3 text-small font-semibold text-muted transition-colors hover:text-ink aria-[current=page]:text-action aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-action)]"
             >
               {label}
             </Link>

@@ -12,11 +12,8 @@ export interface VaultJson {
   appVersion: string
 }
 
-export type AppTheme = 'system' | 'light' | 'dark'
-
 export interface AppConfig {
   vaultPath: string | null
-  theme?: AppTheme
 }
 
 export type IngestStatus =
@@ -103,8 +100,4 @@ export interface TagWithAliases {
   disabled: boolean
   recipeCount: number
   aliases: TagAlias[]
-}
-
-export interface Settings {
-  theme: AppTheme
 }

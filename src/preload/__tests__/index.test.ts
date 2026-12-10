@@ -44,9 +44,7 @@ describe('preload', () => {
       ['tags', 'addAlias', [1, 'a'], 'tags:addAlias'],
       ['tags', 'removeAlias', [1], 'tags:removeAlias'],
       ['tags', 'delete', [1], 'tags:delete'],
-      ['tags', 'retagAll', [], 'tags:retagAll'],
-      ['settings', 'get', [], 'settings:get'],
-      ['settings', 'update', [{}], 'settings:update']
+      ['tags', 'retagAll', [], 'tags:retagAll']
     ]
     for (const [group, method, args, channel] of cases) {
       api[group][method](...args)

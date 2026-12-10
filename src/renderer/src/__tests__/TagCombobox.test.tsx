@@ -37,6 +37,13 @@ describe('TagCombobox', () => {
     expect(screen.queryByText('Курица')).toBeNull()
   })
 
+  it('tints each suggestion by its tag kind', async () => {
+    render(<TagCombobox selectedIds={new Set()} onSelect={onSelect} />)
+    await userEvent.type(input(), 'кур')
+    await screen.findByText('Печень')
+    expect(screen.getAllByText('ингредиент')[0].className).toContain('bg-basil-100')
+  })
+
   it('closes on an outside click and reopens on focus', async () => {
     const selected = new Set<number>()
     render(<TagCombobox selectedIds={selected} onSelect={onSelect} />)

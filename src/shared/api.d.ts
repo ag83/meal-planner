@@ -4,7 +4,6 @@ import type {
   IngestProgress,
   RecipeFull,
   RecipeSummary,
-  Settings,
   TagKind,
   TagSuggestion,
   TagWithAliases,
@@ -45,10 +44,6 @@ declare global {
         removeAlias(aliasId: number): Promise<void>
         delete(id: number): Promise<void>
         retagAll(): Promise<{ updated: number }>
-      }
-      settings: {
-        get(): Promise<Settings>
-        update(patch: Partial<Settings>): Promise<void>
       }
     }
   }

@@ -1,1 +1,117 @@
-@import "tailwindcss";
+@import 'tailwindcss';
+@import '@fontsource-variable/onest';
+
+@theme {
+  --font-sans: 'Onest Variable', system-ui, sans-serif;
+
+  /* Square everywhere: no radius scale to reach for. */
+  --radius-*: initial;
+
+  /* Only the system's colours and shadows exist; a stock palette class would silently render nothing. */
+  --color-*: initial;
+  --shadow-*: initial;
+
+  --color-salt: #f7f7f7;
+  --color-white: #ffffff;
+  --color-rice: #eeeeee;
+  --color-steel: #dcdcdc;
+  --color-ash: #6b6b6b;
+  --color-cast-iron: #525252;
+  --color-pepper: #212121;
+
+  --color-tomato-100: #fbe6e1;
+  --color-tomato-400: #e86a52;
+  --color-tomato-600: #c8371f;
+  --color-tomato-800: #8e2412;
+  --color-basil-100: #e3efdd;
+  --color-basil-400: #6fa463;
+  --color-basil-600: #3f7d3a;
+  --color-basil-800: #2a5426;
+  --color-saffron-100: #fcf1d6;
+  --color-saffron-400: #f2be45;
+  --color-saffron-600: #e0a21a;
+  --color-saffron-800: #8a5a00;
+  --color-aubergine-100: #efe3ec;
+  --color-aubergine-400: #8e5a86;
+  --color-aubergine-600: #5b2a55;
+  --color-aubergine-800: #3e1b3a;
+  --color-beetroot-100: #f9e1e7;
+  --color-beetroot-400: #e26a82;
+  --color-beetroot-600: #b0173f;
+  --color-beetroot-800: #7c0f2c;
+
+  --color-bg: var(--color-salt);
+  --color-surface: var(--color-white);
+  --color-surface-subtle: var(--color-rice);
+  --color-ink: var(--color-pepper);
+  --color-muted: var(--color-cast-iron);
+  --color-hint: var(--color-ash);
+  --color-action: var(--color-tomato-600);
+  --color-action-hover: var(--color-tomato-800);
+  --color-link: #a82b16;
+  --color-link-hover: var(--color-tomato-800);
+  --color-success: var(--color-basil-600);
+  --color-warning: var(--color-saffron-600);
+  --color-error: var(--color-beetroot-600);
+  --color-selected: var(--color-aubergine-600);
+
+  --text-display: 56px;
+  --text-display--line-height: 64px;
+  --text-display--font-weight: 800;
+  --text-display--letter-spacing: -0.02em;
+  --text-h1: 40px;
+  --text-h1--line-height: 48px;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: -0.01em;
+  --text-h2: 32px;
+  --text-h2--line-height: 40px;
+  --text-h2--font-weight: 700;
+  --text-h3: 24px;
+  --text-h3--line-height: 32px;
+  --text-h3--font-weight: 600;
+  --text-h4: 20px;
+  --text-h4--line-height: 28px;
+  --text-h4--font-weight: 600;
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body-lg--font-weight: 400;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-body--font-weight: 400;
+  --text-small: 14px;
+  --text-small--line-height: 20px;
+  --text-small--font-weight: 500;
+  --text-overline: 12px;
+  --text-overline--line-height: 16px;
+  --text-overline--font-weight: 700;
+
+  --shadow-edge: 0 0 0 1px rgb(33 33 33 / 0.14);
+  --shadow-edge-strong: 0 0 0 1px rgb(33 33 33 / 0.55);
+  --shadow-divider: inset 0 -1px 0 rgb(33 33 33 / 0.1);
+  --shadow-raised:
+    0 0 0 1px rgb(33 33 33 / 0.12), 0 1px 2px rgb(33 33 33 / 0.1), 0 2px 6px rgb(33 33 33 / 0.06);
+  --shadow-floating: 0 0 0 1px rgb(33 33 33 / 0.1), 0 6px 16px rgb(33 33 33 / 0.12);
+  --shadow-overlay: 0 0 0 1px rgb(33 33 33 / 0.08), 0 16px 40px rgb(33 33 33 / 0.18);
+  --shadow-focus: 0 0 0 2px #ffffff, 0 0 0 4px var(--color-tomato-600);
+  --shadow-selected: 0 0 0 2px var(--color-aubergine-600);
+  --shadow-error-ring: 0 0 0 2px var(--color-beetroot-600);
+}
+
+@layer base {
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--color-link);
+  }
+
+  a:hover {
+    color: var(--color-link-hover);
+  }
+}

@@ -3,6 +3,17 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import type { RecipeFull, RecipeTag, TagSuggestion } from '../../../shared/types'
 import { TagCombobox } from '../components/TagCombobox'
+import { Alert } from '../components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle
+} from '../components/ui/alert-dialog'
+import { Badge, tagKindTone } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
 import { errorMessage } from '../lib/errors'
 import { recipes } from '../lib/ipc'
 
@@ -16,23 +27,21 @@ const TagChip = ({
   onRemove: () => void
 }): React.JSX.Element => {
   return (
-    <span
+    <Badge
+      tone={tagKindTone[tag.kind]}
       title={tag.source === 'ocr' ? 'Auto-extracted' : 'Added by you'}
-      className={`inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-        tag.source === 'user'
-          ? 'bg-stone-800 text-white'
-          : 'border border-stone-200 bg-stone-100 text-stone-600'
-      }`}
+      className={tag.source === 'user' ? 'shadow-edge-strong' : undefined}
     >
-      <span className="min-w-0 break-words">{tag.label}</span>
+      <span className="min-w-0 truncate">{tag.label}</span>
       <button
+        type="button"
         onClick={onRemove}
-        className="ml-0.5 opacity-60 hover:opacity-100"
+        className="ml-0.5 cursor-pointer outline-none hover:opacity-70 focus-visible:shadow-focus"
         aria-label={`Remove ${tag.label}`}
       >
         ×
       </button>
-    </span>
+    </Badge>
   )
 }
 
@@ -49,7 +58,7 @@ const PhotoRecipe = ({ recipe, summary }: LayoutProps): React.JSX.Element => {
     <>
       <div
         data-testid="recipe-main"
-        className="flex w-3/5 flex-shrink-0 items-center justify-center overflow-hidden bg-stone-900"
+        className="flex w-3/5 flex-shrink-0 items-center justify-center overflow-hidden bg-pepper"
       >
         <img
           src={`recipe-thumb://full/${recipe.id}`}
@@ -59,13 +68,11 @@ const PhotoRecipe = ({ recipe, summary }: LayoutProps): React.JSX.Element => {
         />
       </div>
 
-      <aside className="min-w-0 flex-1 overflow-y-auto border-l border-stone-200 bg-white">
+      <aside className="min-w-0 flex-1 overflow-y-auto bg-surface shadow-edge">
         <div className="space-y-5 break-words p-5">
           {summary}
           {recipe.text && (
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-stone-600">
-              {recipe.text}
-            </p>
+            <p className="whitespace-pre-wrap text-body-lg text-muted">{recipe.text}</p>
           )}
         </div>
       </aside>
@@ -74,7 +81,7 @@ const PhotoRecipe = ({ recipe, summary }: LayoutProps): React.JSX.Element => {
 }
 
 const SectionTitle = ({ children }: { children: string }): React.JSX.Element => (
-  <h2 className="mb-2 text-lg font-semibold">{children}</h2>
+  <h2 className="mb-2 text-h4">{children}</h2>
 )
 
 const WebBody = ({ recipe }: { recipe: RecipeFull }): React.JSX.Element | null => {
@@ -117,28 +124,25 @@ const WebRecipe = ({
 }: LayoutProps & { onOpenSource: () => void }): React.JSX.Element => {
   return (
     <>
-      <div data-testid="recipe-main" className="min-w-0 flex-1 overflow-y-auto bg-white">
-        <article className="mx-auto max-w-prose space-y-6 break-words p-6 text-base leading-relaxed text-stone-800">
+      <div data-testid="recipe-main" className="min-w-0 flex-1 overflow-y-auto bg-surface">
+        <article className="mx-auto max-w-prose space-y-6 break-words p-6 text-body-lg text-ink">
           {summary}
           <WebBody recipe={recipe} />
         </article>
       </div>
 
-      <aside className="w-72 flex-shrink-0 space-y-4 overflow-y-auto border-l border-stone-200 p-5">
+      <aside className="w-72 flex-shrink-0 space-y-4 overflow-y-auto bg-bg p-5 shadow-edge">
         {recipe.ext && (
           <img
             src={`recipe-thumb://thumb/${recipe.id}`}
             alt={recipe.title ?? ''}
             draggable={false}
-            className="w-full rounded-xl"
+            className="w-full"
           />
         )}
-        <button
-          onClick={onOpenSource}
-          className="text-sm text-stone-600 underline underline-offset-2 hover:text-stone-800"
-        >
+        <Button variant="link" size="sm" onClick={onOpenSource} className="px-0">
           Open original
-        </button>
+        </Button>
       </aside>
     </>
   )
@@ -210,37 +214,32 @@ const RecipeScreen = ({ id }: { id: string }): React.JSX.Element => {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center bg-stone-50">
-        <span className="text-sm text-stone-400">Loading…</span>
+      <div className="flex h-full items-center justify-center bg-bg">
+        <span className="text-small text-hint">Loading…</span>
       </div>
     )
   }
 
   if (!recipe) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-stone-50 px-5">
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-bg px-5">
         {error ? (
-          <p role="alert" className="max-w-full break-words text-red-700">
+          <Alert role="alert" className="max-w-full break-words">
             {error}
-          </p>
+          </Alert>
         ) : (
-          <p className="text-stone-500">Recipe not found.</p>
+          <p className="text-muted">Recipe not found.</p>
         )}
-        <button
-          onClick={() => navigate('/search')}
-          className="text-sm text-stone-400 underline underline-offset-2 hover:text-stone-600"
-        >
+        <Button variant="link" size="sm" onClick={() => navigate('/search')}>
           Back to search
-        </button>
+        </Button>
       </div>
     )
   }
 
   const summary = (
     <div className="space-y-3">
-      <h1 className="text-2xl font-semibold leading-tight text-stone-800">
-        {recipe.title ?? 'Untitled recipe'}
-      </h1>
+      <h1 className="text-h2 text-ink">{recipe.title ?? 'Untitled recipe'}</h1>
       {recipe.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {recipe.tags.map((tag) => (
@@ -253,30 +252,21 @@ const RecipeScreen = ({ id }: { id: string }): React.JSX.Element => {
   )
 
   return (
-    <div className="flex h-full flex-col bg-stone-50">
+    <div className="flex h-full flex-col bg-bg">
       {/* Header */}
-      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-stone-200 bg-white px-5">
-        <button
-          onClick={() => navigate('/search')}
-          className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-800"
-        >
+      <header className="flex h-14 flex-shrink-0 items-center justify-between bg-surface px-5 shadow-divider">
+        <Button variant="ghost" size="sm" onClick={() => navigate('/search')}>
           ← Back
-        </button>
-        <button
-          onClick={() => setDeleteConfirm(true)}
-          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-50"
-        >
+        </Button>
+        <Button variant="destructive" size="sm" onClick={() => setDeleteConfirm(true)}>
           Delete
-        </button>
+        </Button>
       </header>
 
       {error && (
-        <p
-          role="alert"
-          className="flex-shrink-0 break-words bg-red-50 px-5 py-2 text-sm text-red-700"
-        >
+        <Alert role="alert" className="flex-shrink-0 break-words">
           {error}
-        </p>
+        </Alert>
       )}
 
       {/* Body */}
@@ -288,34 +278,34 @@ const RecipeScreen = ({ id }: { id: string }): React.JSX.Element => {
         )}
       </div>
 
-      {/* Delete confirm modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 backdrop-blur-sm">
-          <div className="w-80 rounded-2xl bg-white p-6 shadow-xl">
-            <p className="font-semibold text-stone-800">Delete this recipe?</p>
-            <p className="mt-1 text-sm text-stone-500">
-              {recipe?.ext
-                ? 'The recipe, its image and its tags will be permanently removed.'
-                : 'The recipe and its tags will be permanently removed.'}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                onClick={() => setDeleteConfirm(false)}
-                className="rounded-lg px-4 py-2 text-sm text-stone-600 hover:bg-stone-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={deleting}
-                className="rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
-              >
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
+      <AlertDialog
+        open={deleteConfirm}
+        onOpenChange={(open) => {
+          if (!deleting) setDeleteConfirm(open)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete this recipe?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {recipe.ext
+              ? 'The recipe, its image and its tags will be permanently removed.'
+              : 'The recipe and its tags will be permanently removed.'}
+          </AlertDialogDescription>
+          <div className="mt-5 flex justify-end gap-2">
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(event) => {
+                event.preventDefault()
+                void handleDelete()
+              }}
+            >
+              {deleting ? 'Deleting…' : 'Delete'}
+            </AlertDialogAction>
           </div>
-        </div>
-      )}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -13,8 +13,8 @@ const Root = (): React.JSX.Element => {
   }, [navigate])
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-stone-50">
-      <span className="text-sm text-stone-400">Loading…</span>
+    <div className="flex min-h-screen items-center justify-center bg-bg">
+      <span className="text-small text-hint">Loading…</span>
     </div>
   )
 }

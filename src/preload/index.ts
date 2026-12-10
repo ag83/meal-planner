@@ -37,10 +37,6 @@ const api: Window['api'] = {
     removeAlias: (aliasId) => ipcRenderer.invoke('tags:removeAlias', aliasId),
     delete: (id) => ipcRenderer.invoke('tags:delete', id),
     retagAll: () => ipcRenderer.invoke('tags:retagAll')
-  },
-  settings: {
-    get: () => ipcRenderer.invoke('settings:get'),
-    update: (patch) => ipcRenderer.invoke('settings:update', patch)
   }
 }
 

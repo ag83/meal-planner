@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import SettingsScreen from '../routes/settings'
 import { useIngestStore } from '../stores/useIngestStore'
-import { useSettingsStore } from '../stores/useSettingsStore'
 import { useTagFilterStore } from '../stores/useTagFilterStore'
 import { aSuggestion, aTag, aVault, installApi } from './helpers'
 
@@ -24,7 +23,6 @@ const custom = aTag({
 beforeEach(() => {
   api = installApi().api
   api.tags.list.mockResolvedValue([aTag(), custom])
-  useSettingsStore.setState({ theme: 'system', loaded: false })
   useIngestStore.setState(useIngestStore.getInitialState(), true)
   useTagFilterStore.setState({ selectedTags: [], mode: 'and' })
 })
@@ -150,19 +148,6 @@ describe('Settings screen', () => {
     expect(api.vault.pick).toHaveBeenCalled()
   })
 
-  it('changes the theme', async () => {
-    await renderSettings()
-    await userEvent.selectOptions(screen.getByDisplayValue('System default'), 'dark')
-    expect(api.settings.update).toHaveBeenCalledWith({ theme: 'dark' })
-    expect(document.documentElement.classList.contains('dark')).toBe(true)
-  })
-
-  it('does not reload settings already loaded', async () => {
-    useSettingsStore.setState({ loaded: true })
-    await renderSettings()
-    expect(api.settings.get).not.toHaveBeenCalled()
-  })
-
   it.each([
     [1, 'Done — 1 recipe updated.'],
     [2, 'Done — 2 recipes updated.']
@@ -182,6 +167,16 @@ describe('Settings screen', () => {
     expect(screen.queryByText('Моё')).toBeNull()
     await click('All')
     expect(screen.getByText('Курица')).toBeTruthy()
+  })
+
+  it('marks the active kind filter with aria-pressed', async () => {
+    await renderSettings()
+    const pressed = (name: string): string | null =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed')
+    expect([pressed('All'), pressed('Custom')]).toEqual(['true', 'false'])
+
+    await click('Custom')
+    expect([pressed('All'), pressed('Custom')]).toEqual(['false', 'true'])
   })
 
   it('disables, re-enables and deletes tags', async () => {

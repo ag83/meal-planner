@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { electronModule, invoke, makeTempDir, paths } from '../../__tests__/electronMock'
 import { closeDb } from '../../db/connection'
-import { registerSettingsHandlers } from '../settings'
 import { registerVaultHandlers } from '../vault'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
@@ -12,7 +11,6 @@ vi.mock('electron', async () => (await import('../../__tests__/electronMock')).e
 let root: string
 
 beforeAll(async () => {
-  registerSettingsHandlers()
   registerVaultHandlers()
   root = await makeTempDir()
   paths.userData = root
@@ -21,25 +19,6 @@ beforeAll(async () => {
 afterAll(async () => {
   closeDb()
   await fs.rm(root, { recursive: true, force: true })
-})
-
-describe('settings handlers', () => {
-  it('defaults to the system theme and persists changes', async () => {
-    await expect(invoke('settings:get')).resolves.toEqual({ theme: 'system' })
-    await invoke('settings:update', { theme: 'dark' })
-    await expect(invoke('settings:get')).resolves.toEqual({ theme: 'dark' })
-  })
-
-  it('ignores invalid patches and keeps other config keys', async () => {
-    const config = path.join(root, 'config.json')
-    await fs.writeFile(config, JSON.stringify({ vaultPath: '/v', theme: 'light' }))
-    await invoke('settings:update', null)
-    await invoke('settings:update', {})
-    expect(JSON.parse(await fs.readFile(config, 'utf-8'))).toEqual({
-      vaultPath: '/v',
-      theme: 'light'
-    })
-  })
 })
 
 describe('vault handlers', () => {

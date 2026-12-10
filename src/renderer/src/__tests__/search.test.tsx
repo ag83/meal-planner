@@ -225,6 +225,21 @@ describe('Search', () => {
     await screen.findByText('3 recipes')
   })
 
+  it('marks the active match mode with aria-pressed', async () => {
+    api.recipes.list.mockResolvedValue(items)
+    api.recipes.filterByTags.mockResolvedValue([items[0]])
+    useTagFilterStore.setState({
+      selectedTags: [aSuggestion(), aSuggestion({ id: 11, label: 'Курица' })]
+    })
+    renderSearch()
+    const pressed = (name: string): string | null =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed')
+    expect([pressed('AND'), pressed('OR')]).toEqual(['true', 'false'])
+
+    await click('OR')
+    expect([pressed('AND'), pressed('OR')]).toEqual(['false', 'true'])
+  })
+
   it('stops loading when the filter is cleared while a search is still running', async () => {
     api.recipes.list.mockResolvedValue(items)
     api.recipes.filterByTags.mockReturnValue(new Promise(() => {}))

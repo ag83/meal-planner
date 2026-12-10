@@ -52,6 +52,16 @@ describe('Layout', () => {
     expect(currentTabs()).toEqual([tab])
   })
 
+  it('draws the current tab with a tomato underline keyed to aria-current', () => {
+    renderAt('/add')
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.className).toContain('aria-[current=page]:text-action')
+      expect(link.className).toContain(
+        'aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-action)]'
+      )
+    }
+  })
+
   it('moves between tabs', async () => {
     renderAt('/recipe/r1')
     await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
