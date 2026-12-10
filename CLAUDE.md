@@ -164,3 +164,11 @@ See [`src/main/ocr/CLAUDE.md`](src/main/ocr/CLAUDE.md) for the engine, pipeline 
 - `src/shared/api.d.ts` and `src/preload/index.d.ts` must both end with `export {}` to be treated as modules, making `declare global { interface Window { ... } }` a proper ambient augmentation.
 - `@ts-expect-error` (unlike `@ts-ignore`) causes a compile error if the suppressed line has NO type error. Use `@ts-ignore` only to silence; use `@ts-expect-error` when you want TypeScript to enforce that the line IS erroneous.
 - **Do NOT import `@electron-toolkit/preload` in the preload script.** It is listed in `dependencies` and gets externalized by `externalizeDepsPlugin`, which means the bundled preload tries `require('@electron-toolkit/preload')` at runtime. In `sandbox: true` mode, `require` of npm packages fails silently inside a `try/catch`, leaving `window.api` undefined in the renderer. The preload only imports `contextBridge` and `ipcRenderer` from `'electron'` — both are always available as Electron built-ins.
+
+## General
+
+- If user ask to do something in a particular way and with high effect on the project, check if there is a simpler/quicker/better/more efficient way to do it and present alternatives to user, rather than just doing it the way was asked.
+- Do not break encapsulation: this system needs to be maintainable and subsystems need to communicate with each other through well-defined interfaces without cheating
+- Do not overcomplicate the project, keep implemetation as simple as possible according to specs
+- Always ask user approval on adding new dependencies, explain user reason for adding
+- But do not implement custom logic inside the project if there is a library for this
