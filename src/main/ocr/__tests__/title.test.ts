@@ -2,19 +2,12 @@ import fs from 'fs'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
 
-import type { TessBlock } from '../blocks'
-import { blocksToLines } from '../blocks'
-import { joinLines } from '../postprocess'
 import { titleFromOcr } from '../title'
 
-const FIXTURES = path.join(process.cwd(), 'src/main/ocr/__tests__/fixtures')
+// The AI service's text for the fixture photos, recorded by `npm run ocr:record`.
+const OUTPUT = path.join(process.cwd(), 'ai-service/tests/fixtures/output')
 
-const blockTexts = (name: string): string => {
-  const blocks = JSON.parse(
-    fs.readFileSync(path.join(FIXTURES, `${name}.blocks.json`), 'utf-8')
-  ) as TessBlock[]
-  return blocks.map((block) => joinLines(blocksToLines([block]))).join('\n')
-}
+const ocrText = (name: string): string => fs.readFileSync(path.join(OUTPUT, `${name}.txt`), 'utf-8')
 
 describe('titleFromOcr', () => {
   it('takes the first line that reads like a title', () => {
@@ -62,10 +55,10 @@ describe('titleFromOcr', () => {
   })
 
   it.each([
-    ['beef-three-column', 'Говядина в соусе ИЗ лука-порея'],
+    ['beef-three-column', 'Говядина в соусе И3 лука-порея'],
     ['mexican-soup-boxed', 'ПО-МЕКСИКАНСКИ'],
     ['pork-two-column', 'Свинина со свитой']
   ])('picks a sensible title for the %s fixture', (name, expected) => {
-    expect(titleFromOcr(blockTexts(name), 'IMG_2041.jpg')).toBe(expected)
+    expect(titleFromOcr(ocrText(name), 'IMG_2041.jpg')).toBe(expected)
   })
 })

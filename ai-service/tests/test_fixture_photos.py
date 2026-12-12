@@ -1,10 +1,10 @@
 """The three recorded recipe photos read through the real models.
 
 Ported from the TypeScript `reconstruction.test.ts`: these assertions are the bar the OCR
-move must meet. Set MEAL_AI_RECORD=1 to write each page's text to fixtures/output/.
+move must meet. Run with --record (npm run ocr:record) to write each page's text to
+fixtures/output/, which the TypeScript tag-parity test reads.
 """
 
-import os
 import re
 from pathlib import Path
 
@@ -22,14 +22,14 @@ def engine() -> PaddleEngine:
 
 
 @pytest.fixture(scope="module")
-def read(engine: PaddleEngine):
+def read(engine: PaddleEngine, request: pytest.FixtureRequest):
     cache: dict[str, str] = {}
 
     def text_of(page: str) -> str:
         if page not in cache:
             image = (FIXTURES / "images" / f"{page}.png").read_bytes()
             cache[page] = assemble_text(engine.read(image))
-            if os.environ.get("MEAL_AI_RECORD") == "1":
+            if request.config.getoption("--record"):
                 out = FIXTURES / "output" / f"{page}.txt"
                 out.parent.mkdir(exist_ok=True)
                 out.write_text(cache[page] + "\n", encoding="utf-8", newline="\n")

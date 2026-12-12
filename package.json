@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest",
-    "ocr:record": "vitest run --config vitest.record.config.ts",
+    "ocr:record": "python -m uv run --directory ai-service pytest tests/test_fixture_photos.py --record",
     "postinstall": "electron-rebuild -f -w better-sqlite3,sharp",
     "pretest": "npm rebuild better-sqlite3",
     "posttest": "electron-rebuild -f -w better-sqlite3,sharp",
@@ -39,7 +39,6 @@
     "linkedom": "^0.18.15",
     "lucide-react": "^1.89.0",
     "natural": "^8.1.1",
-    "onnxruntime-node": "^1.30.0",
     "radix-ui": "^1.8.4",
     "react-router-dom": "^7.18.0",
     "sharp": "^0.35.1",
@@ -89,19 +88,10 @@
       "out/**"
     ],
     "asarUnpack": [
-      "node_modules/onnxruntime-node/**",
       "node_modules/sharp/**",
       "node_modules/@img/**"
     ],
     "extraResources": [
-      {
-        "from": "resources/models",
-        "to": "models"
-      },
-      {
-        "from": "resources/eslav-dict.txt",
-        "to": "eslav-dict.txt"
-      },
       {
         "from": "resources/seed-tags.yaml",
         "to": "seed-tags.yaml"
