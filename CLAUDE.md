@@ -6,11 +6,13 @@ Guidance for future Claude Code sessions working in this repo. Read `docs/SPECS.
 
 **Meal Planner** — a local-first Electron + React + Tailwind desktop app. Users add recipes as photos (OCR'd in the app) or by web page URL (fetched and extracted in main); both are **auto-tagged** from a curated Russian-first dictionary and found by tag-based search via a multi-select combobox.
 
-No server, no accounts, no telemetry; the app itself goes online only to fetch the page and dish image of a URL the user adds. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
+No server, no accounts, no telemetry; photo OCR runs in a local Python service (`ai-service/`) that Electron starts and stops with the app; the app itself goes online only to fetch the page and dish image of a URL the user adds. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
 
 ## Boundaries
 
 The renderer never touches `fs`, `path`, sqlite, or `child_process`. All side effects go through IPC.
+
+The AI service (`ai-service/`, Python) owns no data: it is given a vault picture path by main, reads it, and returns text. Main keeps the database and builds every vault path. `src/main/ai/service.ts` owns its process (per-launch token, `127.0.0.1` only, exits when main closes its stdin); see [`ai-service/README.md`](ai-service/README.md) for setup.
 
 ## Conventions
 
@@ -64,7 +66,7 @@ BREAKING CHANGE: schemaVersion 1 → 2; older builds refuse the vault.
 Tabs are **Search** (default) · **Add** · **Settings** (`routes/layout.tsx`); `/first-run` has none.
 
 1. Recipes are added from the Add tab only (drag-and-drop was removed on purpose). "Add files" / "Add folder" → `recipes.pickFiles()` / `recipes.pickFolder()` (recursive) → `recipes.ingest(paths)`. "Add from URL" → `recipes.addFromUrl(url)`.
-2. Photo path (`ingest/pipeline.ts`): hash → dedupe on `sha256` → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/paddle/`: DB detection + layout regions → XY-cut reading order → per-line CTC recognition → `assembleBlocks` → `ocr/blocks.ts` → `ocr/postprocess.ts` de-hyphenates) → title (`ocr/title.ts`) → **`tags/matcher.ts` extracts tag IDs** → INSERT `recipes` (`type='ocr'`) + `recipe_tags`.
+2. Photo path (`ingest/pipeline.ts`): hash → dedupe on `sha256` → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/client.ts` → `ai/service.ts` → `POST /ocr` in `ai-service/`: PaddleOCR layout pipeline → rows → `assemble.py` de-hyphenates and repairs; if OCR fails the photo fails and its files are removed) → title (`ocr/title.ts`) → **`tags/matcher.ts` extracts tag IDs** → INSERT `recipes` (`type='ocr'`) + `recipe_tags`.
 3. Web path (`web/save.ts`): `web/fetch.ts` (through `web/electronFetcher.ts`) → `web/extract.ts` (JSON-LD → microdata → Readability) → one dish image saved into the vault (failure is non-fatal) → the same `extractTags` → INSERT `recipes` (`type='web'`) + `recipe_tags`.
 4. Both paths emit `ingest:progress`, keyed by `source` (file path or URL). `useIngestStore` subscribes on the first add and stays subscribed, runs photo batches one at a time, and reloads `useRecipesStore` after each add.
 5. Search: user types in the `TagCombobox` → IPC `tags.suggest(prefix)` returns canonical tags (label only, never aliases) → user picks tags → `useTagFilterStore` holds selected IDs → IPC `recipes.filterByTags(ids, mode)` returns the matching recipes. **AND is the default** mode; OR is a toggle.
@@ -119,7 +121,7 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 - **Don't re-add bare `перец`, bare `масло`, or a `Соль` tag to the seed.** All three were removed deliberately: unqualified `перец` means Чёрный перец (Болгарский перец requires `сладкий`/`болгарский`), unqualified `масло` matches nothing so it cannot swallow `оливковое масло`, and Соль appears in nearly every recipe so it carries no filtering value.
 - **Editing `resources/seed-tags.yaml` cannot remove anything from an existing vault.** The seed loader is additive by design, so deletions and alias re-assignments need a migration that disables the old `source='builtin'` rows. After a rules change, users must run **Retag all** in Settings for existing recipes to pick it up.
 - **Don't delete built-in tags or aliases on seed re-apply.** Only insert missing ones; respect `disabled` flags. User trust depends on this.
-- **Don't hand `sharp` the path of a file that may need deleting.** Read it into a Buffer first (`services/thumbnailer.ts`, `ocr/paddle/image.ts`): libvips keeps files open, and Windows then refuses to delete them.
+- **Don't hand `sharp` the path of a file that may need deleting.** Read it into a Buffer first (`services/thumbnailer.ts`; the AI service reads bytes too): libvips keeps files open, and Windows then refuses to delete them.
 - **Don't let the vault switch during an add** — the database being written to closes, and queued photo batches land in the new vault. Settings disables "Switch vault…" while `useIngestStore.running`; the guard is renderer-only, so any new way to switch needs it too.
 
 ### Web recipes
@@ -134,7 +136,8 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 ## Testing
 
-- **Unit and e2e tests must be green before a PR is created.** `npm test -- --run` and `npm run test:e2e` run in the husky `pre-push` hook and block the push on any failure; run them yourself before opening a PR. Never bypass with `--no-verify`.
+- **Unit, Python and e2e tests must be green before a PR is created.** `python -m uv run --directory ai-service pytest`, `npm test -- --run` and `npm run test:e2e` run in the husky `pre-push` hook and block the push on any failure; run them yourself before opening a PR. Never bypass with `--no-verify`.
+- **The Python service needs its venv and models** (`ai-service/README.md`) for pytest, e2e and photo adding in dev. Installed builds do not bundle it yet, so they report "AI service unavailable" for photos.
 - **E2E tests** live in `e2e/` and use Playwright's Electron API (`_electron.launch`) against the built app (`npm run test:e2e` builds first). Point them at a temp vault and temp `userData`, never the real one. Keep the suite to a few smoke flows.
 - **Never try the app out on a real vault or the real `userData`:** opening a vault older than schema 7 deletes its database and the photos that database records.
 - No test touches the real network: web extraction runs on saved fixtures, the e2e URL flow on a local HTTP server.

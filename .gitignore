@@ -16,3 +16,5 @@ ai-service/.venv/
 ai-service/models/
 __pycache__/
 .pytest_cache/
+# left over from tesseract.js, which downloaded language data into the repo root
+*.traineddata

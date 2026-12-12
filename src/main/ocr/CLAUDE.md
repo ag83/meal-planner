@@ -4,21 +4,25 @@ OCR-specific guidance, split out of the root `CLAUDE.md`. Read that first for th
 
 ## Engine
 
-`onnxruntime-node` running exported PaddleOCR detector / `eslav` recognizer / layout models (`resources/models/`, bundled via `extraResources`). tesseract.js was replaced by this pipeline (2026-10); see `docs/superpowers/specs/2026-10-02-paddleocr-onnx-integration-design.md`.
+The official `paddleocr` 3.8 layout pipeline (`PPStructureV3`) on PaddlePaddle CPU, inside the Python AI service: `ai-service/src/meal_ai/ocr/`. Models: `PP-DocLayout_plus-L` (layout and reading order), `PP-OCRv5_server_det` (lines), `eslav_PP-OCRv5_mobile_rec` (Cyrillic and Latin). `python -m meal_ai.fetch_models` copies them into `ai-service/models/` once; the service never downloads. Design: `docs/superpowers/specs/2026-12-12-python-ai-service-ocr-design.md`.
+
+What stays in TypeScript: `ocr/client.ts` (`runOcr`, a `POST /ocr` through `ai/service.ts`) and `ocr/title.ts`.
 
 ## Pipeline
 
-`ocr/paddle/`: DB detection + layout regions → XY-cut reading order → per-line CTC recognition → `assembleBlocks` → `ocr/blocks.ts` → `ocr/postprocess.ts` de-hyphenates. During ingestion the output is stored in `recipes.text`, `ocr/title.ts` takes the recipe title from it (an interim heuristic), and `tags/matcher.ts` tags both.
+`engine.py`: decode bytes → upscale to a 1600 px long side if smaller → `predict` → `blocks_from_result` (each parsed layout block takes the line-level OCR pieces whose centre lies inside it, low-score pieces dropped, grouped into rows by vertical overlap, left to right) → `assemble.py` (excluded labels dropped, one paragraph per block, split words merged across blocks, de-hyphenation, look-alike, case, dash and stray-capital repairs).
 
 ## Pitfalls
 
-- **Don't block the main event loop** with synchronous OCR — use the `worker_threads` pool in `ocr/worker.ts`.
-- **Reading order comes from layout regions, not word geometry.** `ocr/paddle/layout.ts` finds `text`/`title`/`image` regions, `readingOrder.ts` orders them (ported recursive XY-cut), `assemble.ts` drops each detected line into its region. Don't flatten this and rebuild columns from line boxes — an earlier design did that and glued adjacent columns.
-- **Detector input must be upscaled to a ≥1600px long side** (`detectionInputSize` in `paddle/detect.ts`). At 960 and 1280px the ~16px gutter between columns bridged into one wide box per row, whose centre fell outside every region and silently dropped the line. Don't "restore" the config.json `resize_long=960`.
-- **The recognizer is Cyrillic-only by construction** (`resources/eslav-dict.txt`); there is no language parameter, and no language or confidence is stored with a recipe. Latin look-alikes still appear in stylised text (`B coyce` for `в соусе`).
-- **Known OCR residue, deliberately not fixed:** stylised titles read with Latin look-alikes; `4оо` for `400` (Cyrillic о); bullets `•` are recognised but dropped by `tokenize` (single-character tokens).
-- **Don't port PaddleX's full `xycut_enhanced` wrapper.** `readingOrder.ts` ports only the core recursive cut — this app's layout labels are only `text`/`title`/`image`, with none of the header/footer/doc-title/footnote cases the wrapper handles. It rounds boxes at entry: layout output is fractional and unrounded boxes fall out of their own projection interval.
-- **Don't add `PP-DocBlockLayout` back as a second layout model.** `PP-DocLayout_plus-L` alone gives identical reading order on both fixtures; the other is 124 MB this app doesn't use.
-- **Don't change `blocks.ts` confidence handling to suit the new engine.** `assemble.ts` rescales the recognizer's 0–1 probabilities to the 0–100 scale `DEFAULT_MIN_CONFIDENCE` expects.
-- **Don't put OCR text repair in `tags/normalize.ts`.** De-hyphenation and line joining live in `src/main/ocr/postprocess.ts`, upstream of both display and matching, so the single-normalizer rule survives.
-- **Don't verify OCR changes with unit tests alone.** The former `layout.ts` and `postprocess.ts` each passed their own tests while their _composition_ produced one run-on paragraph. `src/main/ocr/__tests__/reconstruction.test.ts` now exercises the real composition against recorded fixtures; run `npm run ocr:record` and re-check them after any change to detector sizing, layout, assembly, or the models.
+- **PaddlePaddle is pinned to 3.2.** 3.3.1 fails on CPU in its oneDNN path (`ConvertPirAttribute2RuntimeAttribute not support`) and takes ~8× longer with oneDNN off.
+- **Don't build text from `block_content`.** It glues a block's lines without a space and loses the line breaks de-hyphenation needs. Lines come from `overall_ocr_res`.
+- **Detection order is not reading order,** and the detector can split one printed row into pieces whose tops differ by a few pixels. Group into rows before joining (`rows_of`); a plain top-to-bottom sort scrambles side-by-side pieces.
+- **Drop low-score pieces before grouping.** Taking a row's minimum score after grouping let one stray mark discard a whole confident row.
+- **Pages smaller than 1600 px on the long side are upscaled.** Below that, column gutters bridge and bold small words misread (the ONNX pipeline needed the same floor). Raising the detector's short-side limit instead upscaled the other pages too far and broke them; 2000–2800 px targets were no better.
+- **Every pipeline stage the app does not use stays off** (`PIPELINE_OPTIONS`): their models are not fetched, so turning one on makes the service try to download it.
+- **Read the image as bytes** (`cv2.imdecode`), never by path, so Windows can delete the vault copy afterwards.
+- **The recognizer is Cyrillic-only by construction** (`eslav`); there is no language parameter, and no language or confidence is stored with a recipe.
+- **Known OCR residue, deliberately not fixed** (accepted 2026-12-12): a dropped space after a full stop (`помешивая.После`); `melko` for `мелко` (a wholly Latin token with `l` is left alone, as it may be real Latin); `И3` for `ИЗ`; `4оо` for `400`; bullets `•` are kept in the text but dropped by `tokenize`.
+- **Text repairs are tuned to this recognizer's mistakes.** `CAPS_SYLLABLE_BREAK` rejoins a carried syllable read as capitals (`мел-` / `КО нарезанные`). Add a repair only with a unit test and a fixture-photo reason; rules fitted to three photos misfire elsewhere.
+- **Don't put OCR text repair in `tags/normalize.ts`.** Repairs live in `assemble.py`, upstream of display and matching, so the single-normalizer rule survives.
+- **Don't verify OCR changes with unit tests alone.** `ai-service/tests/test_fixture_photos.py` runs the real models on the recorded photos. After any engine change run `npm run ocr:record` and commit the new `tests/fixtures/output/*.txt`: the TypeScript title and tag-parity tests read them, and parity requires every tag in `baseline.json` (recorded from the ONNX pipeline before the move).
