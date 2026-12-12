@@ -13,3 +13,8 @@ playwright-report
 .env
 .env.*
 !.env.example
+# Python AI service
+ai-service/.venv/
+ai-service/models/
+__pycache__/
+.pytest_cache/
