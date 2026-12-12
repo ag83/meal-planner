@@ -39,9 +39,11 @@ class ReadyServer(uvicorn.Server):
         print(f"{READY} {self.port}", flush=True)
 
 
-def watch_stdin(server: uvicorn.Server) -> None:
+def watch_stdin() -> None:
     sys.stdin.buffer.read()
-    server.should_exit = True
+    # A graceful uvicorn shutdown waits for the photo being read, with no time limit, and
+    # Electron has already gone. The service owns no data, so a hard exit loses nothing.
+    os._exit(0)
 
 
 def main() -> int:
@@ -59,7 +61,7 @@ def main() -> int:
 
     app = create_app(load_engine(), token)
     server = ReadyServer(uvicorn.Config(app, log_level="warning"), port)
-    threading.Thread(target=watch_stdin, args=(server,), daemon=True).start()
+    threading.Thread(target=watch_stdin, daemon=True).start()
     server.run(sockets=[sock])
     return 0
 

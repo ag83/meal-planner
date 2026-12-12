@@ -12,8 +12,12 @@ import {
   devSpawnSpec
 } from '../service'
 
+class FakeStdin extends EventEmitter {
+  end = vi.fn()
+}
+
 class FakeChild extends EventEmitter {
-  stdin = { end: vi.fn() }
+  stdin = new FakeStdin()
   stdout = new EventEmitter()
   stderr = new EventEmitter()
   exitCode: number | null = null
@@ -253,6 +257,20 @@ describe('createAiService', () => {
     children[0].stdin.end.mockImplementation(() => children[0].exit(0))
     await service.stop()
     expect(children[0].kill).not.toHaveBeenCalled()
+  })
+
+  // The child can die between the exitCode check and the write; Node then reports EPIPE on the
+  // pipe, which would be an uncaught exception in main without a listener.
+  it('stop survives a broken stdin pipe', async () => {
+    const { service, children } = setup({ stopGraceMs: 10 })
+    const started = service.start()
+    await tick()
+    children[0].say('MEAL_AI_READY 1\n')
+    await started
+    children[0].stdin.end.mockImplementation(() => {
+      children[0].stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
+    })
+    await expect(service.stop()).resolves.toBeUndefined()
   })
 
   it('resolveSpawn throwing counts as a failed start', async () => {

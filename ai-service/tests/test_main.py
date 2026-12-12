@@ -1,5 +1,7 @@
 import os
 import subprocess
+import threading
+import time
 import sys
 
 import httpx
@@ -51,3 +53,27 @@ def test_exits_when_stdin_closes(service: subprocess.Popen[bytes]) -> None:
 def test_missing_token_exits_2() -> None:
     proc = start()
     assert proc.wait(timeout=30) == 2
+
+
+def test_exits_promptly_when_stdin_closes_during_a_request() -> None:
+    proc = start(MEAL_AI_TOKEN="t", MEAL_AI_FAKE_DELAY="30")
+    try:
+        port = ready_port(proc)
+        request = threading.Thread(
+            target=lambda: httpx.post(
+                f"http://127.0.0.1:{port}/ocr",
+                json={"path": __file__},
+                headers={"Authorization": "Bearer t"},
+                timeout=60,
+            ),
+            daemon=True,
+        )
+        request.start()
+        time.sleep(0.5)
+        assert proc.stdin
+        proc.stdin.close()
+        proc.wait(timeout=3)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

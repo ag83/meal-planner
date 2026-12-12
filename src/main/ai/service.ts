@@ -99,6 +99,8 @@ export const createAiService = (deps: AiServiceDeps): AiService => {
         })
       )
       proc.stderr?.on('data', splitLines(deps.log))
+      // Closing stdin of a child that has just died raises EPIPE; its exit is handled below.
+      proc.stdin?.on('error', (error) => deps.log(`stdin: ${error.message}`))
       proc.on('error', (error) => settle(error))
       proc.on('exit', (code) => {
         settle(new Error(`exited with code ${code} before it was ready`))
