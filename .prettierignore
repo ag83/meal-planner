@@ -7,3 +7,7 @@ playwright-report
 coverage
 # third-party pages kept byte for byte (two are windows-1251)
 src/main/web/__tests__/fixtures/*.html
+# Python service: its own tooling; the virtualenv holds third-party files
+ai-service/.venv
+ai-service/models
+.superpowers

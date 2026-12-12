@@ -6,13 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IngestProgress } from '../../../shared/types'
 import { makeTempDir, paths } from '../../__tests__/electronMock'
 import { closeDb, getDb } from '../../db/connection'
-import { prepareImage } from '../../ocr/paddle/image'
-import { runOcr } from '../../ocr/worker'
+import { runOcr } from '../../ocr/client'
 import { vaultManager } from '../../vault/manager'
 import { ingestFile } from '../pipeline'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
-vi.mock('../../ocr/worker', () => ({ runOcr: vi.fn() }))
+vi.mock('../../ocr/client', () => ({ runOcr: vi.fn() }))
 
 // libvips caches open files, which stops Windows from deleting the temp vault.
 sharp.cache(false)
@@ -42,14 +41,14 @@ const webpPhoto = async (): Promise<string> => {
   return file
 }
 
-// Opens the stored copy the way the OCR worker does, with sharp's cache on as in the app: Windows
-// then refuses to delete a file libvips still holds. `meanwhile` runs before OCR returns.
+// Reads the stored copy the way the AI service does, with sharp's cache on as in the app: Windows
+// refuses to delete a file anything still holds. `meanwhile` runs before OCR returns.
 const readCopyDuringOcr = (meanwhile: () => Promise<void> = async () => undefined): void => {
   sharp.cache(true)
   vi.mocked(runOcr).mockImplementationOnce(async (picture) => {
-    await prepareImage(picture)
+    await fs.readFile(picture)
     await meanwhile()
-    return { text: 'курица', confidence: 77 }
+    return { text: 'курица', blocks: [] }
   })
 }
 
@@ -70,7 +69,7 @@ beforeEach(async () => {
   await sharp({ create: { width: 800, height: 600, channels: 3, background: '#eee' } })
     .jpeg()
     .toFile(source)
-  vi.mocked(runOcr).mockReset().mockResolvedValue({ text: 'курица', confidence: 77 })
+  vi.mocked(runOcr).mockReset().mockResolvedValue({ text: 'курица', blocks: [] })
 })
 
 afterEach(async () => {
@@ -115,7 +114,7 @@ describe('ingestFile', () => {
   })
 
   it('weighs tags over the title and the text together', async () => {
-    vi.mocked(runOcr).mockResolvedValue({ text: 'Курица\nс печенью', confidence: 77 })
+    vi.mocked(runOcr).mockResolvedValue({ text: 'Курица\nс печенью', blocks: [] })
 
     await ingest(source)
 
@@ -129,7 +128,7 @@ describe('ingestFile', () => {
   it('tags the file name that stands in for a missing title', async () => {
     const named = path.join(root, 'курица.jpg')
     await fs.copyFile(source, named)
-    vi.mocked(runOcr).mockResolvedValue({ text: '', confidence: 0 })
+    vi.mocked(runOcr).mockResolvedValue({ text: '', blocks: [] })
 
     await ingest(named)
 
@@ -201,13 +200,17 @@ describe('ingestFile', () => {
     await expect(fs.readdir(path.join(vaultPath, 'pictures'))).resolves.toEqual([])
   })
 
-  it('still saves the recipe when OCR fails', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    vi.mocked(runOcr).mockRejectedValue(new Error('ocr down'))
+  it('fails the photo and removes its files when OCR fails', async () => {
+    vi.mocked(runOcr).mockRejectedValue(new Error('AI service unavailable'))
 
     const events = await ingest(source)
 
-    expect(events.at(-1)?.status).toBe('done')
-    expect(recipeRows()[0]).toMatchObject({ title: 'photo', text: '' })
+    expect(events.at(-1)).toEqual({
+      source,
+      status: 'error',
+      error: 'AI service unavailable'
+    })
+    expect(recipeRows()).toEqual([])
+    await expect(vaultFiles()).resolves.toEqual([])
   })
 })

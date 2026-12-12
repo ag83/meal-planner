@@ -2,10 +2,10 @@ import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { app, BrowserWindow, protocol, shell } from 'electron'
 import { join } from 'path'
 
+import { aiService } from './ai/service'
 import { registerRecipeHandlers } from './ipc/recipes'
 import { registerTagHandlers } from './ipc/tags'
 import { registerVaultHandlers } from './ipc/vault'
-import { terminateOcrPool } from './ocr/worker'
 import { registerThumbProtocol } from './protocol/thumb'
 import { vaultManager } from './vault/manager'
 
@@ -56,6 +56,8 @@ app.whenReady().then(async () => {
   registerRecipeHandlers()
   registerTagHandlers()
   registerThumbProtocol()
+  // Models take seconds to load; starting now, unawaited, keeps the first photo from waiting.
+  aiService.start().catch((error) => console.warn('[ai-service]', error))
 
   // Pre-load vault from persisted config. If this fails the renderer's
   // getCurrent() returns null and the first-run screen is shown.
@@ -73,7 +75,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', () => {
-  terminateOcrPool().catch(console.error)
+  aiService.stop().catch(console.error)
 })
 
 app.on('window-all-closed', () => {
