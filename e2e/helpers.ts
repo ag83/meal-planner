@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 
-const IMAGES = path.resolve('src/main/ocr/__tests__/fixtures/images')
+const IMAGES = path.resolve('ai-service/tests/fixtures/images')
 export const PORK = path.join(IMAGES, 'pork-two-column.png')
 export const SOUP = path.join(IMAGES, 'mexican-soup-boxed.png')
 

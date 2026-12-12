@@ -7,7 +7,7 @@ import { preprocessImage, UPSCALE } from '../preprocess'
 // process.cwd()-relative, matching the established fixture-loading pattern in
 // src/main/tags/__tests__/seed-rules.test.ts:19. Avoids __dirname, which is not
 // reliably available in Vitest's ESM transform.
-const IMAGE = path.join(process.cwd(), 'src/main/ocr/__tests__/fixtures/images/pork-two-column.png')
+const IMAGE = path.join(process.cwd(), 'ai-service/tests/fixtures/images/pork-two-column.png')
 
 describe('preprocessImage', () => {
   it('upscales by UPSCALE', async () => {

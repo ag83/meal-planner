@@ -8,10 +8,7 @@ import type { Sessions } from '../pipeline'
 import { loadSessions, processImage } from '../pipeline'
 
 const MODELS_DIR = path.join(process.cwd(), 'resources/models')
-const FIXTURE = path.join(
-  process.cwd(),
-  'src/main/ocr/__tests__/fixtures/images/pork-two-column.png'
-)
+const FIXTURE = path.join(process.cwd(), 'ai-service/tests/fixtures/images/pork-two-column.png')
 
 describe('processImage', () => {
   let sessions: Sessions
