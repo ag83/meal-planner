@@ -34,7 +34,15 @@ EXCLUDED_LABELS = frozenset({"image", "chart", "seal", "header_image", "footer_i
 HYPHEN_BREAK = re.compile(rf"({LETTER})-[ \t]*\n[ \t]*([{LOWER}])")
 
 
+# Bold type reads the short syllable carried to the next line as capitals (мел- / КО
+# нарезанные), often in Latin look-alikes since this runs before their repair. A capital run
+# of up to three letters counts as a carried syllable only between a lowercase fragment and a
+# lowercase word, which spares abbreviations and a capitalised word opening a sentence.
+CAPS_SYLLABLE_BREAK = re.compile(f"([{LOWER}])-[ \t]*\n[ \t]*([A-ZА-ЯЁ]{{1,3}})(?= [{LOWER}])")
+
+
 def dehyphenate(text: str) -> str:
+    text = CAPS_SYLLABLE_BREAK.sub(lambda m: m.group(1) + m.group(2).lower(), text)
     return HYPHEN_BREAK.sub(r"\1\2", text)
 
 
@@ -118,12 +126,18 @@ ENDS_WITH_HYPHEN = re.compile(rf"{LETTER}-$")
 STARTS_LOWER = re.compile(f"^[{LOWER}]")
 
 
+def _continues(last_line: str, next_line: str) -> bool:
+    if not ENDS_WITH_HYPHEN.search(last_line):
+        return False
+    return bool(STARTS_LOWER.match(next_line) or CAPS_SYLLABLE_BREAK.search(f"{last_line}\n{next_line}"))
+
+
 # A word broken at the foot of one column carries on at the top of the next block, which the
-# layout makes a paragraph of its own. Same test as HYPHEN_BREAK: letter, hyphen, lowercase.
+# layout makes a paragraph of its own. Same tests as dehyphenate uses within a block.
 def _merge_split_words(paragraphs: list[list[str]]) -> list[list[str]]:
     merged: list[list[str]] = []
     for paragraph in paragraphs:
-        if merged and ENDS_WITH_HYPHEN.search(merged[-1][-1]) and STARTS_LOWER.match(paragraph[0]):
+        if merged and _continues(merged[-1][-1], paragraph[0]):
             merged[-1].extend(paragraph)
         else:
             merged.append(list(paragraph))

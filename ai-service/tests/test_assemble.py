@@ -226,3 +226,18 @@ def test_assemble_drops_empty_line_inside_block() -> None:
 
 def test_assemble_drops_excluded_labels() -> None:
     assert assemble_text([block("текст"), block("подпись", label="image")]) == "текст"
+
+
+# Bold type reads the small carried-over syllable as capitals (мел- / КО нарезанные).
+def test_dehyphenate_rejoins_capitalised_syllable_before_lowercase_word() -> None:
+    assert dehyphenate("обжарьте мел-\nКО нарезанные лук") == "обжарьте мелко нарезанные лук"
+
+
+def test_dehyphenate_keeps_capitalised_word_that_starts_a_sentence() -> None:
+    assert dehyphenate("что-\nТо") == "что-\nТо"
+    assert dehyphenate("мел-\nКО") == "мел-\nКО"
+    assert dehyphenate("ГОСТ-\nСВЧ нормы") == "ГОСТ-\nСВЧ нормы"
+
+
+def test_join_rejoins_capitalised_syllable_across_column_break() -> None:
+    assert join_paragraphs([["Добавьте мел-"], ["КО нарезанные перцы"]]) == "Добавьте мелко нарезанные перцы"
