@@ -13,12 +13,11 @@ Meal Planner is getting an AI layer, built in stages:
 3. Later: local models compared against Gemini once the evals exist, embeddings, semantic and
    similar-recipe search (RAG), and a recipe-generation agent.
 
-**Why Python.** TypeScript could build every planned feature. Python is chosen because the
-project is a CV showcase for AI engineering and the user is refreshing Python, and because the
-tools planned for later stages are strongest there: evaluation (Ragas, DeepEval), prompt
-optimisation (DSPy), data analysis, and running local models. The service sits behind a typed
-HTTP API and owns no data, so it could later run elsewhere: an advanced OCR model on a separate
-MacBook is a stated future experiment.
+**Why Python.** TypeScript could build every planned feature. Python is chosen because
+the user is refreshing Python, and because the tools planned for later stages are strongest
+there: evaluation (Ragas, DeepEval), prompt optimisation (DSPy), data analysis, and running 
+local models. The service sits behind a typed HTTP API and owns no data, so it could later 
+run elsewhere: an advanced OCR model on a separate MacBook is a stated future experiment.
 
 **Why OCR first.** The user's call. It gives the service a real job from day one and puts all
 model work in one place. OCR quality is expected to stay the same in this stage: it is a move,
