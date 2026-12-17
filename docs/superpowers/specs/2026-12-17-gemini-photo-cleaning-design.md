@@ -50,10 +50,11 @@ the results before reaching for anything bigger.
 
 - Dish type and cuisine: the classification stage. Photo recipes get **no** dish-type or cuisine tags in
   this stage (the dictionary is no longer run on them).
-- Web recipes: unchanged, still dictionary-tagged.
+- Web recipes: unchanged, still dictionary-tagged. They move to this pipeline in a later stage, so the
+  pieces below are built to be reused by them (see Ready for web recipes).
 - Sending the photo to Gemini. Words the OCR dropped (`Т` of `Томатный`, `соль`, `Суп` of `Суп невесты`)
   stay missing; the model must not guess them.
-- A review screen for AI-created tags; removing Retag all; local models; evals tooling beyond saving
+- A review screen for AI-created tags; local models; evals tooling beyond saving
   reviewable outputs; re-cleaning recipes already in a vault.
 
 ## Anti-goals (a failure even if it runs)
@@ -138,27 +139,37 @@ For each product name:
    from the existing `toSlug` (which is always unique), with its primary alias. Step 2's label check
    already ran, so this never duplicates an existing label.
 
-**AI-made aliases are not used by the web dictionary matcher** (`tags/matcher.ts` skips
-`source='ai'` aliases and tags). Web tagging stays exactly as today; an AI alias cannot revive the
-retired bare `перец`/`масло` forms or add a stem homonym (`печень`/`печенье`) to web matching. Web recipes
-move to the Gemini pipeline in their own stage.
+**Web recipes see these tags too.** Tags and aliases created here are ordinary `user` rows (no schema
+change, decided by the user), so the web dictionary matcher uses them: a web recipe that mentions
+`томатная паста` gets the tag a photo created. The guards in step 4, the bare-word rules below and the
+excluded list keep a bad name from swallowing other products on web pages.
 
 **Unqualified pepper and oil**: the prompt requires `перец` and `масло` to be qualified
 (`Болгарский перец`, `Оливковое масло`, `Сливочное масло`). A bare `перец` in an ingredient list means
 black pepper and is excluded (`перец` is in the excluded list); a bare `масло` with nothing to qualify it
 is dropped.
 
-Tags and aliases created here are marked as AI-made (see Schema). Creation happens inside the same
-transaction as the recipe insert; `/synonyms` is called before the transaction opens.
+Tags and aliases created here get `source='user'` (aliases `match_mode='stem'`). Creation happens inside
+the same transaction as the recipe insert; `/synonyms` is called before the transaction opens.
 
-### Schema
+### Retag all is removed
 
-`tags.source` and `tag_aliases.source` gain the value `'ai'`. This needs a migration (the `CHECK`
-constraint changes), so `CURRENT_SCHEMA_VERSION` 7 → 8 and `user_version` 1 → 2; `OLDEST_KEPT` stays 7.
-Changing a `CHECK` in SQLite means rebuilding the table, which with `foreign_keys=ON` cascade-deletes
-`recipe_tags` and `recipe_tag_suppressions` (root CLAUDE.md pitfall), so the migration must run with
-foreign keys off and verify `foreign_key_check` before committing. Tag-library UI shows AI tags like user
-tags for now. This is a breaking change (`feat(db)!`).
+The Settings action, `tags:retagAll`, its preload and renderer wiring, and their tests go. Photo tags now
+come from Gemini, and re-running the dictionary over them would bring back dish-type and cuisine tags.
+`machineTagText` stays for web save. SPECS FR-T4 is removed; the root and tags CLAUDE.md mentions of
+Retag all are updated (a seed change now reaches only recipes added afterwards).
+
+### Ready for web recipes
+
+Web recipes join this pipeline later. So that the later stage adds a call rather than reworking this one:
+
+- `/clean` takes `blocks` as optional (a web page has none) and treats the input as text to clean
+  whatever its source; a web stage may add a products-only request, which the prompt files allow by
+  keeping the cleaning rules and the product rules in separate files (`prompt_clean.md`,
+  `prompt_products.md`) joined for the photo call.
+- `tags/resolve.ts` exposes `resolveProducts(db, products, findSynonyms)` that knows nothing of photos;
+  ingest calls it, and `web/save.ts` can call it later in place of `extractTags`.
+- The cleaning client lives in `src/main/ai/`, not under `ocr/`.
 
 ### Service (`ai-service/`)
 
@@ -170,7 +181,8 @@ tags for now. This is a breaking change (`feat(db)!`).
     when given, else exponential backoff, up to a total wait of 5 minutes per request. A response that
     says the **daily** quota is exhausted is not retried: the photo fails with
     `Gemini daily limit reached`.
-  - `prompt.md` — the cleaning instructions, built from the goals above; loaded at start.
+  - `prompt_clean.md` and `prompt_products.md` — the instructions, built from the goals above; loaded at
+    start.
   - `excluded_products.txt` — one name per line (`соль`, `сахар`, `мука`, `черный перец`, `вода`,
     `растительное масло`, `подсолнечное масло`, `перец`); editable without code changes.
   - `pipeline.py` — `clean(text, blocks, ingredient_tags) -> CleanResult` and
@@ -190,8 +202,7 @@ tags for now. This is a breaking change (`feat(db)!`).
   timeout that covers the rate-limit waits (≥ 6 minutes).
 - `tags/resolve.ts`: product resolution above; writes through prepared statements.
 - `ingest/pipeline.ts`: drops `titleFromOcr` and `extractTags` for photos; uses the flow above.
-- `tags:retagAll` skips photo recipes (`type='ocr'`): their tags now come from Gemini, and re-running the
-  dictionary on them would bring back dish-type and cuisine tags. Removing Retag all is a later stage.
+- Retag all removed (above).
 
 ### Testing
 
@@ -202,10 +213,9 @@ tags for now. This is a breaking change (`feat(db)!`).
   error mapping, missing key.
 - TypeScript: product resolution (label match, stem-set match regardless of order, synonym call only for
   leftovers, alias added, alias refused when another tag owns the lemma, new tag created, unknown label
-  from the model treated as null, disabled tag dropped, other-kind tag reused, matcher skips AI aliases),
+  from the model treated as null, disabled tag dropped, other-kind tag reused),
   empty Gemini text fails the photo, empty OCR text skips Gemini,
-  migration 1 → 2 on a fixture vault keeps `recipe_tags`, pipeline fails and removes files when cleaning
-  fails, Retag all skips photo recipes.
+  pipeline fails and removes files when cleaning fails.
 - Fixtures for review: the six OCR texts we have (three recorded, three pasted by the user on
   2026-12-17). The review script is run by hand on them and on the user's larger set.
 
