@@ -68,10 +68,12 @@ the results before reaching for anything bigger.
 
 ## Constraints
 
-- **Provider and model**: Gemini free tier, `gemini-3.5-flash-lite` (decided 2026-12-12), overridable by
-  env `MEAL_AI_GEMINI_MODEL` so other models can be compared. Key from env `GEMINI_API_KEY`; in dev it
-  lives in the repo-root `.env` (git-ignored; `.env.example` documents it). Privacy is explicitly not a
-  concern for this stage.
+- **Provider and model**: Gemini free tier, `gemini-3.5-flash-lite` (decided 2026-12-12).
+- **Configuration comes only from the environment, with no defaults in code** (user rule, 2026-12-17):
+  `GEMINI_API_KEY`, `MEAL_AI_GEMINI_MODEL` and `MEAL_AI_GEMINI_RPM` are all required. In dev they live
+  in the repo-root `.env` (git-ignored); every variable is listed in `.env.example`, and the user copies
+  it to `.env` and fills in the real values. If any is missing or invalid, OCR still works and cleaning
+  fails with a message naming the variables. Privacy is explicitly not a concern for this stage.
 - **New Python dependencies approved by the user (2026-12-17)**: `google-genai` (official SDK) and
   `python-dotenv`.
 - The service still owns no data: main sends it the text, blocks and current ingredient tag labels; main
@@ -176,8 +178,7 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 - New package `meal_ai/clean/`:
   - `gemini.py` — a thin client over `google-genai`: structured output from a Pydantic schema,
     temperature 0, model from env. Raises a `GeminiError` the API maps to `{"error"}`.
-  - `rate_limit.py` — paces requests to a configured requests-per-minute (env `MEAL_AI_GEMINI_RPM`,
-    default set to the model's free-tier limit) and retries `429`/`503` using the server's retry delay
+  - `rate_limit.py` — paces requests to the requests-per-minute in env `MEAL_AI_GEMINI_RPM` and retries `429`/`503` using the server's retry delay
     when given, else exponential backoff, up to a total wait of 5 minutes per request. A response that
     says the **daily** quota is exhausted is not retried: the photo fails with
     `Gemini daily limit reached`.
@@ -189,8 +190,8 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
     `synonyms(names, ingredient_tags) -> dict`.
 - `app.py`: `POST /clean` and `POST /synonyms`, same token, same error shape.
 - `__main__.py`: loads the repo-root `.env` with `python-dotenv` if present (an existing env var wins).
-  A missing key does not stop the service (OCR still works); `/clean` returns
-  `{"error": "GEMINI_API_KEY is not set"}`.
+  Missing or invalid Gemini settings do not stop the service (OCR still works); `/clean` and
+  `/synonyms` return `503 {"error": "Gemini is not configured: set <names> in .env"}`.
 - A review script, `python -m meal_ai.clean.review <folder>`: runs OCR and cleaning on every photo (or
   `.txt` of OCR text) in a folder and writes one JSON per input (`raw_text`, `text`, `title`, `products`,
   `model`) to an output folder, for reading by eye now and as eval data later. Exposed as
@@ -223,5 +224,5 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 
 - Prompt wording, whether to include worked examples in it, and the exact JSON schema field names.
 - The block-layout format given to the model (labels plus coordinates normalised to the page).
-- Default RPM value and backoff constants.
+- Backoff constants.
 - File names inside `ai-service/src/meal_ai/clean/` and `src/main/`.

@@ -23,9 +23,11 @@
 
 ## Global Constraints
 
-- **Model and key:**
-  - Default model `gemini-3.5-flash-lite`, overridable by env `MEAL_AI_GEMINI_MODEL`.
-  - Key from env `GEMINI_API_KEY`. In dev it lives in the repo-root `.env`, loaded with `python-dotenv`; an existing env var wins.
+- **Configuration: env only, no defaults in code.**
+  - Required: `GEMINI_API_KEY`, `MEAL_AI_GEMINI_MODEL` (the user's choice: `gemini-3.5-flash-lite`) and `MEAL_AI_GEMINI_RPM` (a positive integer).
+  - In dev they live in the repo-root `.env`, loaded with `python-dotenv`; an existing env var wins. An empty value counts as missing.
+  - Every variable is listed in `.env.example` (tracked). Never write `.env`; ask the user to copy new variables there and fill them in.
+  - Missing or invalid settings → message `Gemini is not configured: set <NAME>, <NAME> in .env`, names in the order above.
   - Never read or print the `.env` file.
 - **New Python dependencies (approved 2026-12-17):** `google-genai` and `python-dotenv`. Nothing else.
 - **No test, hook or CI run calls the real Gemini API.** Python tests use fakes. E2E sets `MEAL_AI_CLEANER=fake`.
@@ -39,9 +41,9 @@
   - duplicate tags for one product
   - a recipe saved with raw OCR text because cleaning failed
 - **Rate limits:**
-  - Requests are paced to env `MEAL_AI_GEMINI_RPM` (default `10`).
+  - Requests are paced to env `MEAL_AI_GEMINI_RPM`.
   - A `429` or `5xx` is retried after the server's retry delay, or with exponential backoff (2 s, doubling) when there is none.
-  - Total wait per request is at most 300 s.
+  - Total wait per request is at most 300 s. This and the backoff are constants, not settings: main's timeout below depends on them.
   - A daily-quota `429` fails at once with `Gemini daily limit reached`.
 - **Main's cleaning timeout:** `CLEAN_TIMEOUT_MS = 360_000`. It must exceed the 300 s service cap.
 - **Excluded products** (`ai-service/src/meal_ai/clean/excluded_products.txt`), one per line:
@@ -71,7 +73,7 @@
 2. **A 429 mid-batch:** the next photo waits, shows `Cleaning…`, and succeeds. Main must not time out before the service gives up. Task 2 test `test_retries_after_server_delay`; Task 5 test `cleaning timeout outlasts the service's rate-limit cap`.
 3. **Excluded product in a different form:** `Чёрный перец` or `СОЛЬ` from the model must be filtered. Task 3 test `test_clean_drops_excluded_products_in_any_case`.
 4. **One product new twice in a recipe:** `Красная чечевица` and `чечевица красная` must create one tag. Task 6 test `creates one tag for two new names with the same stems`.
-5. **No key:** a service started without `GEMINI_API_KEY` still does OCR. The photo fails with `GEMINI_API_KEY is not set` and its files are removed. Task 4 test `test_clean_without_key_returns_503`; Task 7 test `fails the photo and removes its files when cleaning fails`.
+5. **No Gemini settings:** a service started without the Gemini variables still does OCR. The photo fails with `Gemini is not configured: …` and its files are removed. Task 4 tests `test_clean_unconfigured_returns_503` and `test_load_cleaner_names_missing_settings`; Task 7 test `fails the photo and removes its files when cleaning fails`.
 
 ---
 
@@ -158,7 +160,6 @@ class Generator(Protocol):
     def generate(self, system: str, prompt: str, schema: type[T]) -> T: ...   # T bound to pydantic BaseModel
 class GeminiGenerator:                            # implements Generator
     def __init__(self, api_key: str, model: str, client: object | None = None) -> None: ...
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
 def error_from(exc: Exception) -> Exception       # maps google.genai / httpx errors to the three above
 ```
 
@@ -297,17 +298,17 @@ def build_synonyms_prompt(names: list[str], ingredient_tags: list[str]) -> str
 
 **Interfaces:**
 
-- Consumes: `Cleaner`, `Block`, `CleanResult`, `GeminiCleaner`, `load_excluded` (Task 3); `GeminiGenerator`, `RateLimiter`, `GeminiError`, `DEFAULT_MODEL` (Task 2); `FakeCleaner`.
+- Consumes: `Cleaner`, `Block`, `CleanResult`, `GeminiCleaner`, `load_excluded` (Task 3); `GeminiGenerator`, `RateLimiter`, `GeminiError` (Task 2); `FakeCleaner`.
 - Produces:
-  - `create_app(engine: OcrEngine, token: str, cleaner: Cleaner | None = None) -> FastAPI`. The existing calls stay valid.
+  - `create_app(engine: OcrEngine, token: str, cleaner: Cleaner | None = None, cleaner_error: str = "Gemini is not configured") -> FastAPI`. The existing calls stay valid.
   - `POST /clean`, body `{ "text": str, "blocks": [Block] | null = null, "ingredient_tags": [str] }`:
     - `200` returns `{ "title", "text", "products": [{ "name", "tag" }] }`
     - `GeminiError` → `502 {"error": message}`
-    - `cleaner is None` → `503 {"error": "GEMINI_API_KEY is not set"}`
+    - `cleaner is None` → `503 {"error": cleaner_error}`
   - `POST /synonyms`, body `{ "names": [str], "ingredient_tags": [str] }` → `200 { "matches": { name: label | null } }`, with the same error mapping.
   - In `__main__.py`:
     - `REPO_ROOT = Path(__file__).resolve().parents[3]`
-    - `load_cleaner() -> Cleaner | None`: returns `FakeCleaner` when `MEAL_AI_CLEANER=fake`, `None` without a key, otherwise `GeminiCleaner(GeminiGenerator(key, env model or DEFAULT_MODEL), RateLimiter(int(env MEAL_AI_GEMINI_RPM or 10)), load_excluded())`.
+    - `load_cleaner() -> tuple[Cleaner | None, str]`: returns `(FakeCleaner(), "")` when `MEAL_AI_CLEANER=fake`. If any required setting is missing or `MEAL_AI_GEMINI_RPM` is not a positive integer, returns `(None, "Gemini is not configured: set <names> in .env")`. Otherwise `(GeminiCleaner(GeminiGenerator(key, model), RateLimiter(rpm), load_excluded()), "")`. No fallback values.
     - `main()` calls `load_dotenv(REPO_ROOT / ".env", override=False)` before reading the env.
 
 - [ ] **Step 1: Write the failing tests** in `test_app.py`, with a `StubCleaner` that records calls or raises:
@@ -315,19 +316,20 @@ def build_synonyms_prompt(names: list[str], ingredient_tags: list[str]) -> str
   - `test_clean_passes_blocks_and_tags`.
   - `test_clean_requires_token` → 401.
   - `test_clean_gemini_error_returns_502_with_message`.
-  - `test_clean_without_key_returns_503`, using `create_app(FakeEngine(), "t")` → `{"error": "GEMINI_API_KEY is not set"}`.
+  - `test_clean_unconfigured_returns_503`, using `create_app(FakeEngine(), "t", None, "Gemini is not configured: set GEMINI_API_KEY in .env")` → that error.
   - `test_synonyms_returns_matches`.
-  - `test_synonyms_without_key_returns_503`.
+  - `test_synonyms_unconfigured_returns_503`.
 
   In `test_main.py`:
-  - `test_ocr_works_without_gemini_key`: start the service with `MEAL_AI_ENGINE=fake`, no `GEMINI_API_KEY` and no `MEAL_AI_CLEANER`. `/health` is 200 and `/clean` is 503. Run it with an env that drops `GEMINI_API_KEY`, and `cwd` set to a temp dir.
+  - `test_ocr_works_without_gemini_settings`: start the service with `MEAL_AI_ENGINE=fake`, no `MEAL_AI_CLEANER`, and the three Gemini variables set to `""` (so the real `.env` cannot fill them). `/health` is 200 and `/clean` is 503.
+  - `test_load_cleaner_names_missing_settings` (monkeypatched env, no subprocess): with only `GEMINI_API_KEY` set, the message is `Gemini is not configured: set MEAL_AI_GEMINI_MODEL, MEAL_AI_GEMINI_RPM in .env`; with `MEAL_AI_GEMINI_RPM=abc` it names `MEAL_AI_GEMINI_RPM`; with all three valid it returns a `GeminiCleaner` and `""`.
   - `test_fake_cleaner_selected_by_env`: with `MEAL_AI_CLEANER=fake`, `/clean` returns 200.
 
 - [ ] **Step 2: Run.** `python -m uv run pytest tests/test_app.py tests/test_main.py -q` → Expected: the new tests FAIL with 404.
 - [ ] **Step 3: Implement.**
   - Both endpoints are plain `def`, like `/ocr`.
-  - In `README.md`, document the `.env` key (`GEMINI_API_KEY`, see `.env.example`) and `MEAL_AI_GEMINI_MODEL` / `MEAL_AI_GEMINI_RPM`.
-  - Commit `.env.example` with that one line, if it is not tracked yet.
+  - In `README.md`, document the three required variables and point to `.env.example`: copy it to `.env` and fill it in.
+  - Commit `.env.example` (it already lists all three).
 - [ ] **Step 4: Run.** `python -m uv run pytest -q` → Expected: all PASS.
 - [ ] **Step 5: Commit.** `feat(ocr): serve gemini cleaning and synonym checks`
 
@@ -450,7 +452,7 @@ The request bodies use `ingredient_tags`. `AiServiceError` becomes `Error('Clean
   - `cleaning timeout outlasts the service's rate-limit cap`: `expect(CLEAN_TIMEOUT_MS).toBeGreaterThan(300_000)`
 
 - [ ] **Step 3: Run.** `python -m uv run pytest tests/test_review.py -q` and `npx vitest run src/main/ai` → Expected: FAIL.
-- [ ] **Step 4: Implement.** The CLI's `read_image` builds one `PaddleEngine`, lazily, and returns `(assemble_text(blocks), [Block(label, "\n".join(kept_lines(b)), bbox) for kept blocks])`. The cleaner comes from `load_cleaner()`, after `load_dotenv`. With no key, the CLI exits 2 and prints `GEMINI_API_KEY is not set`.
+- [ ] **Step 4: Implement.** The CLI's `read_image` builds one `PaddleEngine`, lazily, and returns `(assemble_text(blocks), [Block(label, "\n".join(kept_lines(b)), bbox) for kept blocks])`. The cleaner comes from `load_cleaner()`, after `load_dotenv`. When `load_cleaner()` returns no cleaner, the CLI exits 2 and prints its message.
 - [ ] **Step 5: Run.** The same commands → Expected: PASS.
 - [ ] **Step 6: Commit.** `feat(ocr): add a review run for gemini cleaning and its main-side client`
 
@@ -568,7 +570,7 @@ export const applyProductPlan: (db, plan: ProductPlan) => number[] // caller own
 - [ ] **Step 1: Write the failing tests** in `pipeline.test.ts`:
   - `saves the cleaned title, text and product tags, not the raw OCR`: OCR returns `RAW`; clean returns title `Свинина со сливами`, text `• 300 г свинины` and products `[{name:'Свинина', tag:'Свинина'}]`. The row has that title and text, one `recipe_tags` row for Свинина with `source='ocr'` and `confidence=1`, and no dish-type or cuisine tags.
   - `reports cleaning between ocr and tagging`
-  - `fails the photo and removes its files when cleaning fails`: `cleanRecipe` rejects with `Error('Cleaning failed: GEMINI_API_KEY is not set')`. That error is emitted, both files are gone and there is no row.
+  - `fails the photo and removes its files when cleaning fails`: `cleanRecipe` rejects with `Error('Cleaning failed: Gemini is not configured: set GEMINI_API_KEY in .env')`. That error is emitted, both files are gone and there is no row.
   - `fails the photo when cleaning returns no text`
   - `fails the photo and removes its files when the synonym check fails`
   - `saves an empty OCR read without calling the cleaner`
@@ -583,7 +585,7 @@ export const applyProductPlan: (db, plan: ProductPlan) => number[] // caller own
   - `npm run typecheck && npm run lint && npm test -- --run` → Expected: PASS.
   - `npm run test:e2e` → Expected: 2 passed. The photo flow runs through the fake cleaner and still finds pork by `Свинина`.
   - Then `Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*meal-planner*' }` → Expected: nothing.
-- [ ] **Step 5: Commit.** `feat(ocr)!: clean photo recipes with gemini before saving`, with the footer `BREAKING CHANGE: photo recipes store gemini-cleaned text and title and are tagged only with gemini products; adding a photo needs GEMINI_API_KEY.`
+- [ ] **Step 5: Commit.** `feat(ocr)!: clean photo recipes with gemini before saving`, with the footer `BREAKING CHANGE: photo recipes store gemini-cleaned text and title and are tagged only with gemini products; adding a photo needs GEMINI_API_KEY, MEAL_AI_GEMINI_MODEL and MEAL_AI_GEMINI_RPM in .env.`
 
 ---
 
