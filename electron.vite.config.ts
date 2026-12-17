@@ -13,8 +13,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve('src/main/index.ts'),
-          ocrWorkerThread: resolve('src/main/ocr/paddle/ocrWorkerThread.ts')
+          index: resolve('src/main/index.ts')
         }
       }
     },

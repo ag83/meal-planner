@@ -16,12 +16,12 @@ import {
 } from '../../__tests__/electronMock'
 import { FakeIncoming, FakeRequest } from '../../__tests__/fakeNet'
 import { closeDb, getDb } from '../../db/connection'
-import { runOcr } from '../../ocr/worker'
+import { runOcr } from '../../ocr/client'
 import { vaultManager } from '../../vault/manager'
 import { registerRecipeHandlers } from '../recipes'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
-vi.mock('../../ocr/worker', () => ({ runOcr: vi.fn() }))
+vi.mock('../../ocr/client', () => ({ runOcr: vi.fn() }))
 
 let root: string
 let vaultPath: string
@@ -535,8 +535,8 @@ describe('recipe handlers', () => {
       })
     )
     vi.mocked(runOcr)
-      .mockResolvedValueOnce({ text: 'отказ', confidence: 90 })
-      .mockResolvedValue({ text: 'курица', confidence: 90 })
+      .mockResolvedValueOnce({ text: 'отказ', blocks: [] })
+      .mockResolvedValue({ text: 'курица', blocks: [] })
     getDb().exec(
       `CREATE TRIGGER refuse BEFORE INSERT ON recipes WHEN NEW.text = 'отказ'
        BEGIN SELECT RAISE(ABORT, 'refused'); END`
@@ -563,7 +563,7 @@ describe('recipe handlers', () => {
     await sharp({ create: { width: 20, height: 10, channels: 3, background: '#fff' } })
       .png()
       .toFile(source)
-    vi.mocked(runOcr).mockResolvedValue({ text: 'курица', confidence: 90 })
+    vi.mocked(runOcr).mockResolvedValue({ text: 'курица', blocks: [] })
 
     await invoke('recipes:ingest', [source])
 

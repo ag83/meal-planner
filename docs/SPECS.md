@@ -60,12 +60,12 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
   2. Generate an id (12 base64url characters) → `<id>.<ext>`.
   3. Copy the original to `<vault>/pictures/<id>.<ext>`.
   4. Generate a thumbnail (max 512px long edge, webp) to `<vault>/thumbs/<id>.webp`. If this fails, report an error and remove the copy.
-  5. Run OCR (PaddleOCR models on `onnxruntime-node`, Cyrillic only).
+  5. Run OCR in the local AI service (`ai-service/`, PaddleOCR layout pipeline on PaddlePaddle CPU, Cyrillic only). If OCR cannot run, report an error and remove the copy and thumbnail (FR-I5).
   6. Set the title: the first meaningful OCR line, else the source file name without its extension (an interim heuristic).
   7. **Extract tags** from title + text via the matching pipeline (§7).
   8. Insert the `recipes` row and its `recipe_tags` (`source='ocr'`) in one transaction; on failure remove the files.
-- **FR-I4**: OCR runs in a worker thread and the UI is never blocked. The Add screen shows per-item progress, also for items that progressed while another screen was open. Photo batches run one at a time; a file that fails does not stop its batch.
-- **FR-I5**: On OCR failure the recipe is still saved, with empty text and the file name as its title. There is no re-run; delete it and add it again.
+- **FR-I4**: OCR runs in a separate process (the AI service) and the UI is never blocked. The Add screen shows per-item progress, also for items that progressed while another screen was open. Photo batches run one at a time; a file that fails does not stop its batch.
+- **FR-I5**: On OCR failure (service unavailable, a photo it cannot read, any error) the photo is reported as an error with the reason and nothing is saved; add it again once OCR works. A photo that is read but has no text is saved, with the file name as its title. There is no re-run.
 - **FR-I6**: Web pipeline per URL (`type='web'`):
   1. Normalise the URL (FR-I7) → report a duplicate if it is already saved.
   2. Fetch the page in main: http/https only, 20 s timeout, 5 MB cap, HTML responses only. The charset comes from the `Content-Type` header, else `<meta>`, else UTF-8 (windows-1251 sites are common).
@@ -123,8 +123,8 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 ## 4. Non-functional requirements
 
 - **Performance**: Search grid scroll @60fps with 5k recipes (virtualization is mandatory). Tag-combobox filter returns < 30 ms on 1k tags. Tag-filtered results return < 50 ms on 5k recipes.
-- **Offline**: everything except adding a recipe from a URL works with no network. OCR models are bundled.
-- **Privacy**: no telemetry. The app's only external requests are for the page and dish image of a URL the user adds.
+- **Offline**: everything except adding a recipe from a URL works with no network. OCR models are fetched once at setup (`ai-service/README.md`) and never at run time.
+- **Privacy**: no telemetry. The app's only external requests are for the page and dish image of a URL the user adds. The AI service listens on `127.0.0.1` only and refuses requests without the token main gives it at launch.
 - **Security**: Electron with `contextIsolation: true`, `nodeIntegration: false`, strict CSP, `sandbox: true` for renderer. All FS and network access goes through preload-exposed IPC. Handlers build vault file paths from recipe ids and stored extensions; the only paths the renderer hands in are user-picked ones from outside the vault, by design: the photos for `recipes:ingest` and the folder for `vault:open`. Fetched pages are parsed, never executed; only http/https is fetched; web images are served from the vault through `recipe-thumb://`, never hot-linked.
 - **Portability**: vault is fully self-contained — copying the folder to another machine + pointing the app at it = full restore.
 - **Locale**: Russian-first (tag library, matching, OCR, recipe headings); UI copy is mostly English. OCR is Cyrillic-only; English appears in tag aliases when culturally appropriate.
@@ -342,7 +342,7 @@ window.api = {
 }
 ```
 
-All FS / DB / OCR / stemming work happens in main. Renderer only renders.
+All FS / DB / stemming work happens in main, OCR in the AI service main starts. Renderer only renders.
 
 ---
 
@@ -350,7 +350,7 @@ All FS / DB / OCR / stemming work happens in main. Renderer only renders.
 
 - **Vault that cannot be opened** (permissions, drive unplugged, a newer schema or database version) → the reason is shown on the first-run screen or under "Switch vault…" in Settings, and the vault that was open stays open; a refused vault is not remembered for the next start.
 - **Picture file deleted externally** → `missing=1`, the recipe is hidden from Search.
-- **OCR worker crash** → only the photo it was reading fails OCR (FR-I5); the worker is replaced when needed.
+- **AI service crash** → the photo it was reading fails (FR-I5); the next photo starts a new service. After 3 failed starts in a row photos fail with "AI service unavailable" until the app restarts.
 - **Duplicate import** (same SHA-256, or same web URL per FR-I7) → the item shows "Duplicate" with a link to the existing recipe.
 - **Unusable URL** (not a valid web address, not http/https, site unreachable, HTTP error, not a web page, too large, timed out, too complex to read, no recipe text) → the item shows the reason; nothing is saved.
 - **Schema version newer than app** → refuse to open vault, prompt to update app.

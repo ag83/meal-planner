@@ -4,8 +4,8 @@ import path from 'path'
 
 import type { IngestProgress } from '../../shared/types'
 import { isUniqueViolation } from '../db/errors'
+import { runOcr } from '../ocr/client'
 import { titleFromOcr } from '../ocr/title'
-import { runOcr } from '../ocr/worker'
 import { removeFiles } from '../services/files'
 import { hashFile } from '../services/hasher'
 import { generateId } from '../services/id'
@@ -75,12 +75,19 @@ export const ingestFile = async (
   }
 
   onProgress({ source: srcPath, status: 'ocr' })
-  let text = ''
+  let text: string
   try {
     text = (await runOcr(destPath)).text
   } catch (err) {
-    // OCR failure is non-fatal — recipe is still saved without text
-    console.warn(`[ingest] OCR failed for ${id}:`, err)
+    // A recipe saved without the text it should have had could never be read again, so the
+    // photo fails instead and can be added again once OCR works.
+    await removeFiles([destPath, path.join(thumbsDir, `${id}.webp`)])
+    onProgress({
+      source: srcPath,
+      status: 'error',
+      error: err instanceof Error ? err.message : String(err)
+    })
+    return
   }
 
   onProgress({ source: srcPath, status: 'tagging' })

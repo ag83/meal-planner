@@ -27,6 +27,14 @@ export default tseslint.config(
     }
   },
   {
-    ignores: ['out/**', 'dist/**', 'node_modules/**', '.worktrees/**', '.claude/skills/**']
+    ignores: [
+      'out/**',
+      'dist/**',
+      'node_modules/**',
+      '.worktrees/**',
+      '.claude/skills/**',
+      'ai-service/.venv/**',
+      '.superpowers/**'
+    ]
   }
 )

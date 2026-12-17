@@ -4,8 +4,6 @@ out
 .DS_Store
 *.local
 .worktrees
-# npm run ocr:record downloads these into cwd (no cachePath, unlike worker.ts's pool)
-*.traineddata
 coverage
 test-results
 playwright-report
@@ -13,3 +11,10 @@ playwright-report
 .env
 .env.*
 !.env.example
+# Python AI service
+ai-service/.venv/
+ai-service/models/
+__pycache__/
+.pytest_cache/
+# left over from tesseract.js, which downloaded language data into the repo root
+*.traineddata

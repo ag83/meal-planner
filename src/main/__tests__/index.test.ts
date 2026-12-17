@@ -43,8 +43,11 @@ vi.mock('../ipc/recipes', () => ({ registerRecipeHandlers: vi.fn() }))
 vi.mock('../ipc/settings', () => ({ registerSettingsHandlers: vi.fn() }))
 vi.mock('../ipc/tags', () => ({ registerTagHandlers: vi.fn() }))
 vi.mock('../ipc/vault', () => ({ registerVaultHandlers: vi.fn() }))
-vi.mock('../ocr/worker', () => ({
-  terminateOcrPool: vi.fn(() => Promise.reject(new Error('stuck')))
+vi.mock('../ai/service', () => ({
+  aiService: {
+    start: vi.fn(() => Promise.reject(new Error('no venv'))),
+    stop: vi.fn(() => Promise.reject(new Error('stuck')))
+  }
 }))
 vi.mock('../protocol/thumb', () => ({ registerThumbProtocol: vi.fn() }))
 vi.mock('../vault/manager', () => ({ vaultManager: { loadFromConfig: vi.fn() } }))
@@ -118,7 +121,10 @@ describe('main entry', () => {
     state.appListeners.get('activate')!()
     expect(state.createWindow).toHaveBeenCalledTimes(2)
 
+    const { aiService } = await import('../ai/service')
+    expect(aiService.start).toHaveBeenCalled()
     state.appListeners.get('before-quit')!()
+    expect(aiService.stop).toHaveBeenCalled()
     await vi.waitFor(() => expect(error).toHaveBeenCalled())
 
     state.appListeners.get('window-all-closed')!()
