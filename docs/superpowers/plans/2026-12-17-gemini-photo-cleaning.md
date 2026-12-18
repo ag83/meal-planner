@@ -22,6 +22,22 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-17-gemini-photo-cleaning-design.md`
 
+> **Execution notes (2026-12-18).** The plan below is kept as written; the code differs in these places:
+>
+> - **LangChain replaced the hand-written Gemini client** (user decision, `langchain-google-genai` approved).
+>   `GeminiGenerator(api_key, model, rpm, client=None)` builds a `ChatGoogleGenerativeAI` with
+>   `InMemoryRateLimiter` pacing, a 60 s timeout and `max_retries=1`; `with_structured_output(schema)` does
+>   the parsing. `rate_limit.py` / `RateLimiter(rpm, …)` became `retry.py` / `RetryPolicy(max_wait, clock,
+sleep)`, which only retries (server delay, else backoff, daily quota fails fast) and counts elapsed time
+>   including calls. `error_from` walks the exception's cause chain. `CLEAN_TIMEOUT_MS` is `420_000`, not
+>   `360_000`.
+> - **After the whole-branch review:** SDK transport errors are `httpx2`, so `error_from` also matches them;
+>   Task 7's stem step uses only ingredient aliases (not all tags), labels are compared unstemmed, and a name
+>   equal to an exact-mode alias skips the stem step and the model's `tag`; Task 8 keeps a non-empty Gemini
+>   title as is (no `titleFromOcr`, which ingest no longer uses).
+> - **Task 6's eval run** and the `.gitignore`d case folders are as planned; `npm run eval:dump` /
+>   `eval:clean` are the commands.
+
 ## Global Constraints
 
 - **Configuration: env only, no defaults in code.**

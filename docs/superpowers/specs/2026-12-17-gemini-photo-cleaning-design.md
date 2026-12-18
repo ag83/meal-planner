@@ -1,6 +1,6 @@
 # Gemini cleaning for photo recipes — design
 
-Date: 2026-12-17. Status: draft for review.
+Date: 2026-12-17. Status: implemented in PR #9 (updated 2026-12-18 for LangChain and the review fixes).
 
 ## Intent
 
@@ -111,8 +111,10 @@ The cleaned `text` is a small Markdown subset, chosen so it reads well as plain 
   in the repo-root `.env` (git-ignored); every variable is listed in `.env.example`, and the user copies
   it to `.env` and fills in the real values. If any is missing or invalid, OCR still works and cleaning
   fails with a message naming the variables. Privacy is explicitly not a concern for this stage.
-- **New Python dependencies approved by the user (2026-12-17)**: `google-genai` (official SDK) and
-  `python-dotenv`.
+- **New Python dependencies approved by the user**: `google-genai` (official SDK) and `python-dotenv`
+  (2026-12-17); `langchain-google-genai` (2026-12-18), which brings `langchain-core` and `langsmith`.
+  LangChain's tracing stays off unless a `LANGSMITH_*` variable is set, so nothing leaves the machine
+  but the Gemini requests.
 - The service still owns no data: main sends it the text, blocks and current ingredient tag labels; main
   writes the database. All Russian stemming stays in `src/main/tags/normalize.ts` (single-normalizer rule).
 - Photo batches already run one photo at a time; the service needs no request queue beyond that.
@@ -157,7 +159,8 @@ sits between `ocr` and `tagging`.
 
 ### Product resolution and the synonym check (main)
 
-Labels are compared case-insensitively with `ё`=`е`, against **all** tags, disabled and of any kind.
+Labels are compared as written, case-insensitively with `ё`=`е` and **never by stems** (`печень` and
+`печенье` stem alike), against **all** tags, disabled and of any kind.
 A product that lands on a disabled tag is dropped: the user turned that tag off, and creating a new one
 would undo their choice. A product that lands on a tag of another kind (a user tag `Рис`) uses that tag
 rather than creating a second one.
@@ -166,8 +169,11 @@ For each product name:
 
 1. `tag` names an existing tag label → that tag.
 2. Otherwise, normalise the name through `normalize.ts` and compare its stem set, ignoring word order,
-   with the enabled aliases of enabled ingredient tags → that tag on a match (`Чечевица красная` ↔
-   `Красная чечевица`; `Томаты` ↔ `Помидор` through its alias).
+   with the enabled stem-mode aliases of **ingredient** tags (disabled ones included, so a hit on a
+   disabled tag drops the product) → that tag on a match (`Чечевица красная` ↔ `Красная чечевица`;
+   `Томаты` ↔ `Помидор` through its alias). Dish-type and cuisine aliases never match here, so `бульон`
+   does not tag `Суп`. A name that equals an exact-mode alias (`печенье`) is a stemmer homonym: it skips
+   this step and the model's `tag`, and goes on to step 3.
 3. Names still unmatched go, in one batch, to `POST /synonyms` `{ names, ingredient_tags }`. The service
    asks Gemini whether each name means the same product as an existing tag and returns
    `{ name: label | null }`. A returned label that is not in the list counts as `null`.
@@ -246,7 +252,7 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 ### Main (`src/main/`)
 
 - `ai/clean.ts` (or beside `ocr/client.ts`): `cleanRecipe` and `findSynonyms` over `aiService.post`, with a
-  timeout that covers the rate-limit waits (≥ 6 minutes).
+  timeout that covers the retry waits and one more call (420 s: 300 s of retries plus a 60 s call).
 - `tags/resolve.ts`: product resolution above; writes through prepared statements.
 - `ingest/pipeline.ts`: drops `titleFromOcr` and `extractTags` for photos; uses the flow above.
 - Retag all removed (above).
@@ -255,8 +261,9 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 
 - No test calls Gemini. Python tests use a fake Gemini client; the e2e flow uses `MEAL_AI_ENGINE=fake`
   plus a fake cleaner that returns a fixed result.
-- Python: schema and prompt assembly, excluded-product filtering, rate limiter (pacing, retry delay
-  honoured, backoff, daily-limit fails fast, 5-minute cap) with a fake clock, `/clean` and `/synonyms`
+- Python: schema and prompt assembly, excluded-product filtering, the retry policy (retry delay
+  honoured, backoff, daily-limit fails fast, 5-minute cap counting call time) with a fake clock, the
+  LangChain model built with pacing, a timeout and no library retries, `/clean` and `/synonyms`
   error mapping, missing key.
 - TypeScript: product resolution (label match, stem-set match regardless of order, synonym call only for
   leftovers, alias added, alias refused when another tag owns the lemma, new tag created, unknown label
