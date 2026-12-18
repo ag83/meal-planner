@@ -43,7 +43,6 @@ declare global {
         addAlias(tagId: number, surface: string): Promise<void>
         removeAlias(aliasId: number): Promise<void>
         delete(id: number): Promise<void>
-        retagAll(): Promise<{ updated: number }>
       }
     }
   }

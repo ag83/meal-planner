@@ -102,7 +102,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
   - **Web** recipe: the text is the main column — an ingredient list and numbered steps when the page had structured data, otherwise the extracted text. The dish image, if any, is smaller, and "Open original" opens the source page in the system browser.
 - **FR-D2**: **Tag chips** for the current recipe. Auto-extracted chips are visually distinct from user-added chips.
 - **FR-D3**: Add a tag chip via the same combobox UX as search. Adds an entry to `recipe_tags` with `source='user'`.
-- **FR-D4**: Remove a tag chip → deletes the `recipe_tags` row. If it was auto-extracted, also writes a suppression so "Re-tag all" doesn't re-add it for this recipe.
+- **FR-D4**: Remove a tag chip → deletes the `recipe_tags` row. If it was auto-extracted, also writes a suppression so it is not re-added if the recipe is tagged again.
 - **FR-D5**: "Delete" removes the row, picture, thumbnail, and all `recipe_tags` (with confirm).
 
 ### 3.6 Tag library management (Settings)
@@ -110,7 +110,6 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 - **FR-T1**: Settings panel lists all canonical tags grouped by `kind`, with their aliases and recipe counts.
 - **FR-T2**: User can add a new canonical tag (label, kind) and add/remove aliases.
 - **FR-T3**: User can edit/disable a built-in tag or alias; built-in rows are never destroyed, only flagged disabled, so seed re-application on upgrade is non-destructive. A disabled tag is never matched, whatever the state of its aliases.
-- **FR-T4**: "Re-tag all recipes" action re-runs the matching pipeline (§7) against the stored title and text of every recipe, photo and web, using the current tag library; nothing is re-fetched or re-OCR'd.
 
 ### 3.7 Reconciliation (existing vault)
 
@@ -209,7 +208,7 @@ CREATE TABLE recipe_tags (
 );
 CREATE INDEX idx_recipe_tags_tag ON recipe_tags(tag_id);
 
--- Per-recipe suppressions: if user removes an auto-extracted chip, "Re-tag all" doesn't re-add it.
+-- Per-recipe suppressions: if user removes an auto-extracted chip, it is not re-added.
 CREATE TABLE recipe_tag_suppressions (
   recipe_id    TEXT    NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
   tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
@@ -227,7 +226,7 @@ CREATE TABLE recipe_tag_suppressions (
 
 Used in **two places** with the **same normalization rules**:
 
-1. **At ingest and "Re-tag all"** — extract tags from a recipe's title + text → write `recipe_tags`.
+1. **At ingest** — extract tags from a recipe's title + text → write `recipe_tags`.
 2. **At dropdown query time** — match the user's typed prefix against alias lemmas → return canonical tags.
 
 ### 7.1 Normalization
@@ -333,7 +332,6 @@ window.api = {
     addAlias(tagId: number, surface: string): Promise<void>            // raw surface, backend stems
     removeAlias(aliasId: number): Promise<void>
     delete(id: number): Promise<void>
-    retagAll(): Promise<{ updated: number }>                           // §3.6 FR-T4
   },
   settings: {
     get(): Promise<Settings>

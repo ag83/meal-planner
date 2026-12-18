@@ -35,8 +35,7 @@ const api: Window['api'] = {
     update: (id, patch) => ipcRenderer.invoke('tags:update', id, patch),
     addAlias: (tagId, surface) => ipcRenderer.invoke('tags:addAlias', tagId, surface),
     removeAlias: (aliasId) => ipcRenderer.invoke('tags:removeAlias', aliasId),
-    delete: (id) => ipcRenderer.invoke('tags:delete', id),
-    retagAll: () => ipcRenderer.invoke('tags:retagAll')
+    delete: (id) => ipcRenderer.invoke('tags:delete', id)
   }
 }
 

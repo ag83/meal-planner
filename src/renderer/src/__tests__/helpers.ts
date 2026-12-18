@@ -125,8 +125,7 @@ export const installApi = () => {
       update: vi.fn(async () => undefined),
       addAlias: vi.fn(async () => undefined),
       removeAlias: vi.fn(async () => undefined),
-      delete: vi.fn(async () => undefined),
-      retagAll: vi.fn(async () => ({ updated: 2 }))
+      delete: vi.fn(async () => undefined)
     }
   }
   window.api = api
