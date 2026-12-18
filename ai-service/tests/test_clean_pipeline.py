@@ -16,7 +16,7 @@ from meal_ai.clean.pipeline import (
     product_key,
     tidy_markdown,
 )
-from meal_ai.clean.rate_limit import RateLimiter
+from meal_ai.clean.retry import RetryPolicy
 from meal_ai.fake_cleaner import FakeCleaner
 
 SPEC_EXAMPLE = """На 2–4 порции
@@ -45,7 +45,7 @@ class FakeGenerator:
 
 
 def cleaner(generator: FakeGenerator) -> GeminiCleaner:
-    return GeminiCleaner(generator, RateLimiter(rpm=6000), load_excluded())
+    return GeminiCleaner(generator, RetryPolicy(), load_excluded())
 
 
 def result(text: str = "x", title: str = "t", products: list[Product] | None = None) -> CleanResult:

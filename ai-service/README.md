@@ -32,7 +32,10 @@ needs the network. Settings come only from the environment, with no defaults in 
 An existing environment variable wins over `.env`; an empty one counts as missing. If any is missing, OCR
 still works and `/clean` answers `503` naming the variables to set. Rate limits are waited out (the
 server's retry delay, else 2 s doubling) for at most 5 minutes per request; a daily-quota error fails at
-once. No test calls Gemini: `MEAL_AI_CLEANER=fake` selects a stand-in.
+once. The calls go through LangChain (`langchain-google-genai`), which also paces them to
+`MEAL_AI_GEMINI_RPM`; its own retries are off, because it ignores the server's retry delay and cannot tell
+a daily quota from a per-minute one, so `clean/retry.py` handles those. LangChain's tracing stays off unless
+you set a `LANGSMITH_*` variable, so nothing is sent anywhere but Gemini. No test calls Gemini: `MEAL_AI_CLEANER=fake` selects a stand-in.
 
 ### Eval set
 

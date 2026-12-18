@@ -7,7 +7,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from meal_ai.clean.gemini import Generator
-from meal_ai.clean.rate_limit import RateLimiter
+from meal_ai.clean.retry import RetryPolicy
 from meal_ai.ocr.result import OcrBlock
 
 Block = OcrBlock
@@ -103,9 +103,9 @@ def tidy_markdown(text: str) -> str:
 
 
 class GeminiCleaner:
-    def __init__(self, generator: Generator, limiter: RateLimiter, excluded: frozenset[str]) -> None:
+    def __init__(self, generator: Generator, retry: RetryPolicy, excluded: frozenset[str]) -> None:
         self.generator = generator
-        self.limiter = limiter
+        self.retry = retry
         self.excluded = excluded
 
     def clean(
@@ -113,7 +113,7 @@ class GeminiCleaner:
     ) -> CleanResult:
         system = f"{PROMPT_CLEAN}\n\n{PROMPT_PRODUCTS}"
         prompt = build_clean_prompt(text, blocks, ingredient_tags)
-        raw = self.limiter.call(lambda: self.generator.generate(system, prompt, CleanResult))
+        raw = self.retry.call(lambda: self.generator.generate(system, prompt, CleanResult))
         return CleanResult(
             title=raw.title.strip(),
             text=tidy_markdown(raw.text),
@@ -133,7 +133,7 @@ class GeminiCleaner:
         if not names:
             return {}
         prompt = build_synonyms_prompt(names, ingredient_tags)
-        reply = self.limiter.call(
+        reply = self.retry.call(
             lambda: self.generator.generate(PROMPT_SYNONYMS, prompt, SynonymResult)
         )
         labels = {product_key(label): label for label in ingredient_tags}

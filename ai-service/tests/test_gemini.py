@@ -1,13 +1,14 @@
-from types import SimpleNamespace
-
 import pytest
 import httpx2
 from google.genai.errors import ClientError, ServerError
+from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from pydantic import BaseModel
 
 from meal_ai.clean.gemini import (
     GeminiError,
     GeminiGenerator,
+    REQUEST_TIMEOUT,
     GeminiUnavailable,
     RateLimited,
     error_from,
@@ -63,49 +64,75 @@ class Answer(BaseModel):
     value: str
 
 
-class FakeClient:
-    def __init__(self, parsed: object) -> None:
-        self.calls: list[dict] = []
-        self.models = SimpleNamespace(generate_content=self.generate_content)
-        self.parsed = parsed
+class FakeStructured:
+    def __init__(self, outcome: object, calls: list) -> None:
+        self.outcome = outcome
+        self.calls = calls
 
-    def generate_content(self, **kwargs: object) -> object:
-        self.calls.append(kwargs)
-        return SimpleNamespace(parsed=self.parsed)
+    def invoke(self, messages: list) -> object:
+        self.calls.append(messages)
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+class FakeChat:
+    def __init__(self, outcome: object) -> None:
+        self.outcome = outcome
+        self.schemas: list[type] = []
+        self.calls: list[list] = []
+
+    def with_structured_output(self, schema: type) -> FakeStructured:
+        self.schemas.append(schema)
+        return FakeStructured(self.outcome, self.calls)
 
 
 def test_generate_returns_parsed_schema() -> None:
-    client = FakeClient(Answer(value="x"))
-    generator = GeminiGenerator("key", "model-x", client=client)
+    chat = FakeChat(Answer(value="x"))
 
-    result = generator.generate("sys", "prompt", Answer)
+    result = GeminiGenerator("key", "model-x", 10, client=chat).generate("sys", "prompt", Answer)
 
     assert result == Answer(value="x")
-    call = client.calls[0]
-    assert call["model"] == "model-x"
-    assert call["contents"] == "prompt"
-    config = call["config"]
-    assert config.temperature == 0
-    assert config.response_mime_type == "application/json"
-    assert config.response_schema is Answer
-    assert config.system_instruction == "sys"
+    assert chat.schemas == [Answer]
+    system, human = chat.calls[0]
+    assert (system.type, system.content) == ("system", "sys")
+    assert (human.type, human.content) == ("human", "prompt")
 
 
-def test_generate_without_parsed_result_raises() -> None:
-    generator = GeminiGenerator("key", "model-x", client=FakeClient(None))
+def test_generate_without_a_parsed_result_raises() -> None:
+    generator = GeminiGenerator("key", "model-x", 10, client=FakeChat(None))
 
     with pytest.raises(GeminiError):
         generator.generate("sys", "prompt", Answer)
 
 
-def test_generate_maps_sdk_errors() -> None:
-    client = FakeClient(None)
+def test_generate_maps_the_cause_of_a_langchain_error() -> None:
+    try:
+        raise ChatGoogleGenerativeAIError("429") from ClientError(
+            429, body(429, "RESOURCE_EXHAUSTED", [RETRY_INFO])
+        )
+    except ChatGoogleGenerativeAIError as wrapped:
+        generator = GeminiGenerator("key", "model-x", 10, client=FakeChat(wrapped))
 
-    def boom(**_: object) -> object:
-        raise ServerError(503, body(503, "UNAVAILABLE", []))
-
-    client.models.generate_content = boom
-    generator = GeminiGenerator("key", "model-x", client=client)
-
-    with pytest.raises(GeminiUnavailable):
+    with pytest.raises(RateLimited) as caught:
         generator.generate("sys", "prompt", Answer)
+    assert caught.value.retry_after == 37.0
+
+
+def test_generate_maps_an_unknown_error_to_gemini_error() -> None:
+    generator = GeminiGenerator("key", "model-x", 10, client=FakeChat(ValueError("odd")))
+
+    with pytest.raises(GeminiError, match="odd"):
+        generator.generate("sys", "prompt", Answer)
+
+
+def test_builds_the_chat_model_with_pacing_a_timeout_and_no_library_retries() -> None:
+    chat = GeminiGenerator("key", "gemini-x", 30).chat
+
+    assert "gemini-x" in chat.model
+    assert chat.temperature == 0
+    # Our RetryPolicy owns retries: the library ignores the server's delay and the daily quota.
+    assert chat.max_retries == 1
+    assert chat.timeout == REQUEST_TIMEOUT
+    assert isinstance(chat.rate_limiter, InMemoryRateLimiter)
+    assert chat.rate_limiter.requests_per_second == 0.5

@@ -13,8 +13,8 @@ export interface CleanResult {
   products: CleanProduct[]
 }
 
-// The service waits out rate limits for up to 300 s, so this must outlast that.
-export const CLEAN_TIMEOUT_MS = 360_000
+// The service retries for up to 300 s and one more call may take 60 s, so this must outlast both.
+export const CLEAN_TIMEOUT_MS = 420_000
 
 const wrap = async <T>(request: Promise<T>): Promise<T> => {
   try {

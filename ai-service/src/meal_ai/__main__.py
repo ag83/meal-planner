@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from meal_ai.app import create_app
 from meal_ai.clean.gemini import GeminiGenerator
 from meal_ai.clean.pipeline import Cleaner, GeminiCleaner, load_excluded
-from meal_ai.clean.rate_limit import RateLimiter
+from meal_ai.clean.retry import RetryPolicy
 from meal_ai.ocr.engine import DEFAULT_MODELS_DIR, OcrEngine
 
 READY = "MEAL_AI_READY"
@@ -46,8 +46,8 @@ def load_cleaner() -> tuple[Cleaner | None, str]:
     missing = [name for name, value in values.items() if not value or (name == RPM and not rpm_valid)]
     if missing:
         return None, f"Gemini is not configured: set {', '.join(missing)} in .env"
-    limiter = RateLimiter(int(values[RPM]))
-    return GeminiCleaner(GeminiGenerator(values[KEY], values[MODEL]), limiter, load_excluded()), ""
+    generator = GeminiGenerator(values[KEY], values[MODEL], int(values[RPM]))
+    return GeminiCleaner(generator, RetryPolicy(), load_excluded()), ""
 
 
 class ReadyServer(uvicorn.Server):

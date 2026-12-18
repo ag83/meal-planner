@@ -213,12 +213,14 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 ### Service (`ai-service/`)
 
 - New package `meal_ai/clean/`:
-  - `gemini.py` — a thin client over `google-genai`: structured output from a Pydantic schema,
-    temperature 0, model from env. Raises a `GeminiError` the API maps to `{"error"}`.
-  - `rate_limit.py` — paces requests to the requests-per-minute in env `MEAL_AI_GEMINI_RPM` and retries `429`/`503` using the server's retry delay
-    when given, else exponential backoff, up to a total wait of 5 minutes per request. A response that
-    says the **daily** quota is exhausted is not retried: the photo fails with
-    `Gemini daily limit reached`.
+  - `gemini.py` — Gemini through LangChain (`langchain-google-genai`, decided 2026-12-18): structured
+    output from a Pydantic schema, temperature 0, model from env, requests paced to
+    `MEAL_AI_GEMINI_RPM` by LangChain's rate limiter, a 60 s call timeout. Failures are sorted into
+    `GeminiError` (shown to the user), `GeminiUnavailable` (retried) and `RateLimited`.
+  - `retry.py` — retries `429`/`503` using the server's retry delay when given, else exponential backoff,
+    until 5 minutes have passed in all (calls included). A response that says the **daily** quota is
+    exhausted is not retried: the photo fails with `Gemini daily limit reached`. LangChain's own retries
+    are off because it ignores the retry delay and cannot tell a daily quota.
   - `prompt_clean.md` and `prompt_products.md` — the instructions, built from the goals above; loaded at
     start.
   - `excluded_products.txt` — one name per line (`соль`, `сахар`, `мука`, `черный перец`, `вода`,

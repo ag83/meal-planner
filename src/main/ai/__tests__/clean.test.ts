@@ -67,7 +67,7 @@ describe('cleanRecipe', () => {
   })
 
   it("cleaning timeout outlasts the service's rate-limit cap", () => {
-    expect(CLEAN_TIMEOUT_MS).toBeGreaterThan(300_000)
+    expect(CLEAN_TIMEOUT_MS).toBeGreaterThan(300_000 + 60_000)
   })
 })
 

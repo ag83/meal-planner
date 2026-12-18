@@ -176,3 +176,4 @@ See [`src/main/ocr/CLAUDE.md`](src/main/ocr/CLAUDE.md) for the engine, pipeline 
 - Do not overcomplicate the project, keep implemetation as simple as possible according to specs
 - Always ask user approval on adding new dependencies, explain user reason for adding
 - But do not implement custom logic inside the project if there is a library for this
+- **Search for a library before writing infrastructure code.** Before implementing request handling, retries, rate limiting, parsing, scheduling, validation or similar generic logic, look for an appropriate maintained library (the stack's own, then npm/PyPI) and use it instead of writing it in the codebase. Check what the libraries already in the project provide first. If a new dependency is the right answer, ask for approval with the reason (rule above); if none fits, say what you looked at before writing custom code.
