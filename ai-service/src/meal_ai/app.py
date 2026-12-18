@@ -8,23 +8,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from meal_ai.ocr.assemble import assemble_text, kept_lines
 from meal_ai.ocr.engine import OcrEngine
+from meal_ai.ocr.result import OcrResponse, ocr_result
 
 
 class OcrRequest(BaseModel):
     path: str
-
-
-class OcrBlock(BaseModel):
-    label: str
-    text: str
-    bbox: tuple[float, float, float, float]
-
-
-class OcrResponse(BaseModel):
-    text: str
-    blocks: list[OcrBlock]
 
 
 def error(status: int, message: str) -> JSONResponse:
@@ -64,13 +53,6 @@ def create_app(engine: OcrEngine, token: str) -> FastAPI:
             return error(400, f"cannot read image: {exc}")
         except Exception as exc:  # noqa: BLE001 — any engine failure is reported, never a crash
             return error(500, str(exc))
-        return OcrResponse(
-            text=assemble_text(blocks),
-            blocks=[
-                OcrBlock(label=b.label, text="\n".join(lines), bbox=b.bbox)
-                for b in blocks
-                if (lines := kept_lines(b))
-            ],
-        )
+        return ocr_result(blocks)
 
     return app

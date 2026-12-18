@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest",
+    "eval:dump": "python -m uv run --project ai-service python -m meal_ai.evals.dump_ocr",
     "ocr:record": "python -m uv run --directory ai-service pytest tests/test_fixture_photos.py --record",
     "postinstall": "electron-rebuild -f -w better-sqlite3,sharp",
     "pretest": "npm rebuild better-sqlite3",
