@@ -17,7 +17,9 @@ export const launchApp = async (): Promise<Session> => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'meal-planner-e2e-'))
   // A private userData keeps the app away from the real config, and so the real vault.
   const app = await _electron.launch({
-    args: ['.', `--user-data-dir=${path.join(root, 'userData')}`]
+    args: ['.', `--user-data-dir=${path.join(root, 'userData')}`],
+    // The fake cleaner keeps the e2e suite off the real Gemini API.
+    env: { ...process.env, MEAL_AI_CLEANER: 'fake' }
   })
   return { root, app }
 }

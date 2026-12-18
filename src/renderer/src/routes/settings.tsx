@@ -382,8 +382,6 @@ const SettingsScreen = (): React.JSX.Element => {
   const [vaultError, setVaultError] = useState<string | null>(null)
   const [tagList, setTagList] = useState<TagWithAliases[]>([])
   const [tagsLoading, setTagsLoading] = useState(true)
-  const [retagging, setRetagging] = useState(false)
-  const [retagResult, setRetagResult] = useState<number | null>(null)
   const [kindFilter, setKindFilter] = useState<TagKind | 'all'>('all')
 
   useEffect(() => {
@@ -408,20 +406,6 @@ const SettingsScreen = (): React.JSX.Element => {
       setTagsLoading(false)
     } catch (err) {
       setVaultError(errorMessage(err))
-    }
-  }, [])
-
-  const handleRetagAll = useCallback(async () => {
-    setRetagging(true)
-    setRetagResult(null)
-    try {
-      const { updated } = await tags.retagAll()
-      setRetagResult(updated)
-      // reload tag counts
-      const refreshed = await tags.list()
-      setTagList(refreshed)
-    } finally {
-      setRetagging(false)
     }
   }, [])
 
@@ -479,30 +463,6 @@ const SettingsScreen = (): React.JSX.Element => {
             {vaultError && (
               <Alert role="alert" className="mt-3">
                 {vaultError}
-              </Alert>
-            )}
-          </Card>
-        </section>
-
-        {/* ── Maintenance ── */}
-        <section>
-          <h2 className={`mb-3 ${SECTION_TITLE}`}>Maintenance</h2>
-          <Card className="p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-small font-semibold text-ink">Re-tag all recipes</p>
-                <p className="mt-0.5 text-[13px] font-normal text-muted">
-                  Re-runs the tag matcher over stored recipe text using the current library. No
-                  re-OCR.
-                </p>
-              </div>
-              <Button variant="secondary" onClick={handleRetagAll} disabled={retagging}>
-                {retagging ? 'Running…' : 'Re-tag all'}
-              </Button>
-            </div>
-            {retagResult !== null && (
-              <Alert variant="info" role="status" className="mt-3">
-                Done — {retagResult} recipe{retagResult !== 1 ? 's' : ''} updated.
               </Alert>
             )}
           </Card>

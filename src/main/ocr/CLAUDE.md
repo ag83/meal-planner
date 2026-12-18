@@ -6,7 +6,7 @@ OCR-specific guidance, split out of the root `CLAUDE.md`. Read that first for th
 
 The official `paddleocr` 3.8 layout pipeline (`PPStructureV3`) on PaddlePaddle CPU, inside the Python AI service: `ai-service/src/meal_ai/ocr/`. Models: `PP-DocLayout_plus-L` (layout and reading order), `PP-OCRv5_server_det` (lines), `eslav_PP-OCRv5_mobile_rec` (Cyrillic and Latin). `python -m meal_ai.fetch_models` copies them into `ai-service/models/` once; the service never downloads. Design: `docs/superpowers/specs/2026-12-12-python-ai-service-ocr-design.md`.
 
-What stays in TypeScript: `ocr/client.ts` (`runOcr`, a `POST /ocr` through `ai/service.ts`) and `ocr/title.ts`.
+What stays in TypeScript: `ocr/client.ts` (`runOcr`, a `POST /ocr` through `ai/service.ts`) and `ocr/title.ts`. After OCR, `ai/clean.ts` (`POST /clean`) sends the text and blocks to Gemini: the saved title and text are Gemini's, and the file name is the fallback when the cleaned title is empty (`titleFromOcr` is no longer used by ingest). Cleaning, its prompts and the eval set are in `ai-service/src/meal_ai/clean/` and `evals/`; its design is `docs/superpowers/specs/2026-12-17-gemini-photo-cleaning-design.md`.
 
 ## Pipeline
 

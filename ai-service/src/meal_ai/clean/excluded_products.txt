@@ -1,0 +1,11 @@
+# Widely available products that carry no search value. One per line, lower case.
+# Matched on the whole name, ignoring case and ё/е. Edit freely: no code change needed.
+соль
+сахар
+мука
+черный перец
+перец
+вода
+растительное масло
+подсолнечное масло
+масло

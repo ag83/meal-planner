@@ -61,11 +61,12 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
   3. Copy the original to `<vault>/pictures/<id>.<ext>`.
   4. Generate a thumbnail (max 512px long edge, webp) to `<vault>/thumbs/<id>.webp`. If this fails, report an error and remove the copy.
   5. Run OCR in the local AI service (`ai-service/`, PaddleOCR layout pipeline on PaddlePaddle CPU, Cyrillic only). If OCR cannot run, report an error and remove the copy and thumbnail (FR-I5).
-  6. Set the title: the first meaningful OCR line, else the source file name without its extension (an interim heuristic).
-  7. **Extract tags** from title + text via the matching pipeline (§7).
-  8. Insert the `recipes` row and its `recipe_tags` (`source='ocr'`) in one transaction; on failure remove the files.
+  6. **Clean with Gemini** (`POST /clean` in the AI service; the text, the OCR blocks and the ingredient tag labels are sent, never the image): fixed OCR mistakes, Markdown text (`##` headings, `- ` ingredients, numbered steps), personal and place names removed, the title and the products from the ingredient list. An empty OCR read skips this step. If cleaning fails or returns no text, report an error and remove the copy and thumbnail (FR-I5).
+  7. The title is Gemini's, else the source file name without its extension. The raw OCR text is not saved.
+  8. **Tags** are the products only, resolved to ingredient tags by label, by stem set, then one Gemini synonym check for the rest; a product with no tag creates one (`source='user'`). No dish-type or cuisine tags for photos until the classification stage.
+  9. Insert the `recipes` row, any new tags and its `recipe_tags` (`source='ocr'`) in one transaction; on failure remove the files.
 - **FR-I4**: OCR runs in a separate process (the AI service) and the UI is never blocked. The Add screen shows per-item progress, also for items that progressed while another screen was open. Photo batches run one at a time; a file that fails does not stop its batch.
-- **FR-I5**: On OCR failure (service unavailable, a photo it cannot read, any error) the photo is reported as an error with the reason and nothing is saved; add it again once OCR works. A photo that is read but has no text is saved, with the file name as its title. There is no re-run.
+- **FR-I5**: On OCR or cleaning failure (service unavailable, Gemini not configured or out of quota, a photo it cannot read, any error) the photo is reported as an error with the reason and nothing is saved; add it again once it works. A photo that is read but has no text is saved, with the file name as its title. There is no re-run.
 - **FR-I6**: Web pipeline per URL (`type='web'`):
   1. Normalise the URL (FR-I7) → report a duplicate if it is already saved.
   2. Fetch the page in main: http/https only, 20 s timeout, 5 MB cap, HTML responses only. The charset comes from the `Content-Type` header, else `<meta>`, else UTF-8 (windows-1251 sites are common).
@@ -102,7 +103,7 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
   - **Web** recipe: the text is the main column — an ingredient list and numbered steps when the page had structured data, otherwise the extracted text. The dish image, if any, is smaller, and "Open original" opens the source page in the system browser.
 - **FR-D2**: **Tag chips** for the current recipe. Auto-extracted chips are visually distinct from user-added chips.
 - **FR-D3**: Add a tag chip via the same combobox UX as search. Adds an entry to `recipe_tags` with `source='user'`.
-- **FR-D4**: Remove a tag chip → deletes the `recipe_tags` row. If it was auto-extracted, also writes a suppression so "Re-tag all" doesn't re-add it for this recipe.
+- **FR-D4**: Remove a tag chip → deletes the `recipe_tags` row. If it was auto-extracted, also writes a suppression so it is not re-added if the recipe is tagged again.
 - **FR-D5**: "Delete" removes the row, picture, thumbnail, and all `recipe_tags` (with confirm).
 
 ### 3.6 Tag library management (Settings)
@@ -110,7 +111,6 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 - **FR-T1**: Settings panel lists all canonical tags grouped by `kind`, with their aliases and recipe counts.
 - **FR-T2**: User can add a new canonical tag (label, kind) and add/remove aliases.
 - **FR-T3**: User can edit/disable a built-in tag or alias; built-in rows are never destroyed, only flagged disabled, so seed re-application on upgrade is non-destructive. A disabled tag is never matched, whatever the state of its aliases.
-- **FR-T4**: "Re-tag all recipes" action re-runs the matching pipeline (§7) against the stored title and text of every recipe, photo and web, using the current tag library; nothing is re-fetched or re-OCR'd.
 
 ### 3.7 Reconciliation (existing vault)
 
@@ -123,8 +123,8 @@ Photos are OCR'd and web pages are reduced to the recipe itself; either way tags
 ## 4. Non-functional requirements
 
 - **Performance**: Search grid scroll @60fps with 5k recipes (virtualization is mandatory). Tag-combobox filter returns < 30 ms on 1k tags. Tag-filtered results return < 50 ms on 5k recipes.
-- **Offline**: everything except adding a recipe from a URL works with no network. OCR models are fetched once at setup (`ai-service/README.md`) and never at run time.
-- **Privacy**: no telemetry. The app's only external requests are for the page and dish image of a URL the user adds. The AI service listens on `127.0.0.1` only and refuses requests without the token main gives it at launch.
+- **Offline**: everything except adding a recipe from a URL or a photo (Gemini cleaning) works with no network. OCR models are fetched once at setup (`ai-service/README.md`) and never at run time.
+- **Privacy**: no telemetry. The app's external requests are for the page and dish image of a URL the user adds, and the OCR text of each photo the AI service sends to Gemini (never the image). Gemini settings come only from the environment (`.env`, `.env.example`). The AI service listens on `127.0.0.1` only and refuses requests without the token main gives it at launch.
 - **Security**: Electron with `contextIsolation: true`, `nodeIntegration: false`, strict CSP, `sandbox: true` for renderer. All FS and network access goes through preload-exposed IPC. Handlers build vault file paths from recipe ids and stored extensions; the only paths the renderer hands in are user-picked ones from outside the vault, by design: the photos for `recipes:ingest` and the folder for `vault:open`. Fetched pages are parsed, never executed; only http/https is fetched; web images are served from the vault through `recipe-thumb://`, never hot-linked.
 - **Portability**: vault is fully self-contained — copying the folder to another machine + pointing the app at it = full restore.
 - **Locale**: Russian-first (tag library, matching, OCR, recipe headings); UI copy is mostly English. OCR is Cyrillic-only; English appears in tag aliases when culturally appropriate.
@@ -209,7 +209,7 @@ CREATE TABLE recipe_tags (
 );
 CREATE INDEX idx_recipe_tags_tag ON recipe_tags(tag_id);
 
--- Per-recipe suppressions: if user removes an auto-extracted chip, "Re-tag all" doesn't re-add it.
+-- Per-recipe suppressions: if user removes an auto-extracted chip, it is not re-added.
 CREATE TABLE recipe_tag_suppressions (
   recipe_id    TEXT    NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
   tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
@@ -227,7 +227,7 @@ CREATE TABLE recipe_tag_suppressions (
 
 Used in **two places** with the **same normalization rules**:
 
-1. **At ingest and "Re-tag all"** — extract tags from a recipe's title + text → write `recipe_tags`.
+1. **At ingest** — extract tags from a recipe's title + text → write `recipe_tags`.
 2. **At dropdown query time** — match the user's typed prefix against alias lemmas → return canonical tags.
 
 ### 7.1 Normalization
@@ -333,7 +333,6 @@ window.api = {
     addAlias(tagId: number, surface: string): Promise<void>            // raw surface, backend stems
     removeAlias(aliasId: number): Promise<void>
     delete(id: number): Promise<void>
-    retagAll(): Promise<{ updated: number }>                           // §3.6 FR-T4
   },
   settings: {
     get(): Promise<Settings>

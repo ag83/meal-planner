@@ -98,7 +98,7 @@ describe('App', () => {
     expect(await screen.findByText('Add from URL')).toBeTruthy()
 
     await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
-    expect(await screen.findByText('Re-tag all recipes')).toBeTruthy()
+    expect(await screen.findByText('Tag library')).toBeTruthy()
   })
 
   it('routes from the root to first run, without tabs', async () => {

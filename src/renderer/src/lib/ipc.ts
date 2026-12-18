@@ -45,6 +45,5 @@ export const tags = {
   addAlias: (tagId: number, surface: string): Promise<void> =>
     window.api.tags.addAlias(tagId, surface),
   removeAlias: (aliasId: number): Promise<void> => window.api.tags.removeAlias(aliasId),
-  delete: (id: number): Promise<void> => window.api.tags.delete(id),
-  retagAll: (): Promise<{ updated: number }> => window.api.tags.retagAll()
+  delete: (id: number): Promise<void> => window.api.tags.delete(id)
 }

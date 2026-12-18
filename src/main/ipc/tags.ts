@@ -1,21 +1,9 @@
 import { ipcMain } from 'electron'
 
 import { getDb } from '../db/connection'
-import { applyMachineTags, machineTagText } from '../tags/apply'
-import { extractTags } from '../tags/matcher'
 import { normalizeTokens } from '../tags/normalize'
+import { toSlug } from '../tags/slug'
 import { vaultManager } from '../vault/manager'
-
-const toSlug = (label: string): string => {
-  const base = label
-    .trim()
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .normalize('NFC')
-    .replace(/\s+/g, '_')
-    .replace(/[^a-z0-9_Ѐ-ӿ]/gi, '')
-  return `${base || 'tag'}_${Date.now().toString(36)}`
-}
 
 type TagRow = {
   id: number
@@ -250,27 +238,5 @@ export const registerTagHandlers = (): void => {
     } else {
       db.prepare('DELETE FROM tags WHERE id=?').run(id)
     }
-  })
-
-  // ── retagAll ──────────────────────────────────────────────────────────────
-
-  ipcMain.handle('tags:retagAll', () => {
-    if (!vaultManager.getCurrent()) return { updated: 0 }
-    const db = getDb()
-
-    const allRecipes = db
-      .prepare<
-        [],
-        { id: string; title: string | null; text: string | null }
-      >('SELECT id, title, text FROM recipes')
-      .all()
-
-    db.transaction(() => {
-      for (const { id, title, text } of allRecipes) {
-        applyMachineTags(db, id, extractTags(db, machineTagText(title, text)))
-      }
-    })()
-
-    return { updated: allRecipes.length }
   })
 }

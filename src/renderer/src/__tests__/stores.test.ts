@@ -290,8 +290,7 @@ describe('ipc facade', () => {
       tags.update(1, {}),
       tags.addAlias(1, 'a'),
       tags.removeAlias(1),
-      tags.delete(1),
-      tags.retagAll()
+      tags.delete(1)
     ])
     recipes.onProgress(callback)
 

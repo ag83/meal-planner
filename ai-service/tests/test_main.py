@@ -77,3 +77,76 @@ def test_exits_promptly_when_stdin_closes_during_a_request() -> None:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+GEMINI_VARS = ("GEMINI_API_KEY", "MEAL_AI_GEMINI_MODEL", "MEAL_AI_GEMINI_RPM", "MEAL_AI_CLEANER")
+
+
+def test_ocr_works_without_gemini_settings() -> None:
+    # Empty values count as missing, and an existing variable wins over the repo's real .env.
+    proc = start(MEAL_AI_TOKEN="t", **{name: "" for name in GEMINI_VARS})
+    try:
+        port = ready_port(proc)
+        headers = {"Authorization": "Bearer t"}
+        assert httpx.get(f"http://127.0.0.1:{port}/health", headers=headers).status_code == 200
+        response = httpx.post(
+            f"http://127.0.0.1:{port}/clean", json={"text": "t", "ingredient_tags": []}, headers=headers
+        )
+        assert response.status_code == 503
+        assert response.json() == {
+            "error": "Gemini is not configured: set GEMINI_API_KEY, MEAL_AI_GEMINI_MODEL, MEAL_AI_GEMINI_RPM in .env"
+        }
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_fake_cleaner_selected_by_env() -> None:
+    proc = start(MEAL_AI_TOKEN="t", MEAL_AI_CLEANER="fake")
+    try:
+        port = ready_port(proc)
+        response = httpx.post(
+            f"http://127.0.0.1:{port}/clean",
+            json={"text": "Суп\nвода", "ingredient_tags": []},
+            headers={"Authorization": "Bearer t"},
+        )
+        assert response.status_code == 200
+        assert response.json()["title"] == "Суп"
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_load_cleaner_names_missing_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from meal_ai.__main__ import load_cleaner
+    from meal_ai.clean.pipeline import GeminiCleaner
+
+    for name in GEMINI_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    assert load_cleaner() == (
+        None,
+        "Gemini is not configured: set MEAL_AI_GEMINI_MODEL, MEAL_AI_GEMINI_RPM in .env",
+    )
+
+    monkeypatch.setenv("MEAL_AI_GEMINI_MODEL", "m")
+    monkeypatch.setenv("MEAL_AI_GEMINI_RPM", "abc")
+    assert load_cleaner() == (None, "Gemini is not configured: set MEAL_AI_GEMINI_RPM in .env")
+
+    monkeypatch.setenv("MEAL_AI_GEMINI_RPM", "0")
+    assert load_cleaner()[0] is None
+
+    monkeypatch.setenv("MEAL_AI_GEMINI_RPM", "10")
+    cleaner, message = load_cleaner()
+    assert isinstance(cleaner, GeminiCleaner)
+    assert message == ""
+
+
+def test_load_cleaner_returns_the_fake_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    from meal_ai.__main__ import load_cleaner
+    from meal_ai.fake_cleaner import FakeCleaner
+
+    monkeypatch.setenv("MEAL_AI_CLEANER", "fake")
+    cleaner, message = load_cleaner()
+    assert isinstance(cleaner, FakeCleaner)
+    assert message == ""

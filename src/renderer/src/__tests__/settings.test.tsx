@@ -148,14 +148,10 @@ describe('Settings screen', () => {
     expect(api.vault.pick).toHaveBeenCalled()
   })
 
-  it.each([
-    [1, 'Done — 1 recipe updated.'],
-    [2, 'Done — 2 recipes updated.']
-  ])('re-tags %i recipes', async (updated, message) => {
-    api.tags.retagAll.mockResolvedValue({ updated })
+  it('offers no re-tag action', async () => {
     await renderSettings()
-    await click('Re-tag all')
-    expect(await screen.findByText(message)).toBeTruthy()
+    expect(await screen.findByText('Tag library')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /re-tag/i })).toBeNull()
   })
 
   it('filters the library by kind', async () => {
@@ -283,10 +279,5 @@ describe('Settings screen', () => {
     await renderSettings()
     expect(screen.queryByRole('button', { name: '← Back' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Switch vault…' })).toBeTruthy()
-  })
-
-  it('describes re-tagging in terms of stored recipe text', async () => {
-    await renderSettings()
-    expect(screen.getByText(/over stored recipe text/)).toBeTruthy()
   })
 })

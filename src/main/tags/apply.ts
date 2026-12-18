@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 
 import type { TagMatch } from './matcher'
 
-// Every recipe is tagged from this, so ingest and "Retag all" cannot drift apart.
+// Every recipe is tagged from this, so photo and web ingest cannot drift apart.
 export const machineTagText = (title: string | null, text: string | null): string =>
   [title, text].filter(Boolean).join('\n')
 
