@@ -91,8 +91,8 @@ The cleaned `text` is a small Markdown subset, chosen so it reads well as plain 
   pieces below are built to be reused by them (see Ready for web recipes).
 - Sending the photo to Gemini. Words the OCR dropped (`Т` of `Томатный`, `соль`, `Суп` of `Суп невесты`)
   stay missing; the model must not guess them.
-- A review screen for AI-created tags; local models; evals tooling beyond saving
-  reviewable outputs; re-cleaning recipes already in a vault.
+- A review screen for AI-created tags; local models; evals beyond the eval run below (no dashboards,
+  no automatic prompt tuning, no eval in tests or CI); re-cleaning recipes already in a vault.
 
 ## Anti-goals (a failure even if it runs)
 
@@ -229,10 +229,17 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
 - `__main__.py`: loads the repo-root `.env` with `python-dotenv` if present (an existing env var wins).
   Missing or invalid Gemini settings do not stop the service (OCR still works); `/clean` and
   `/synonyms` return `503 {"error": "Gemini is not configured: set <names> in .env"}`.
-- A review script, `python -m meal_ai.clean.review <folder>`: runs OCR and cleaning on every photo (or
-  `.txt` of OCR text) in a folder and writes one JSON per input (`raw_text`, `text`, `title`, `products`,
-  `model`) to an output folder, for reading by eye now and as eval data later. Exposed as
-  `npm run clean:review`.
+- An eval set and an eval run (decided 2026-12-18), in `meal_ai/evals/`:
+  - `npm run eval:dump -- <photos> <cases>` writes our real OCR output (`raw.txt`, `blocks.json`) for each
+    photo into its own case folder, with `expected.md` (a copy of the raw text to clean by hand) and
+    `meta.json` (`status`, `split`, `title`, `products`, `names`). It never overwrites an existing case.
+  - `npm run eval:clean -- <cases>` runs the cleaner on every case marked done and scores it: title match,
+    product precision and recall, numbers lost or added, words mixing Latin and Cyrillic, names left, and
+    text similarity. It writes one JSON per case and a summary per run.
+  - About 30 cases, chosen to cover every problem in Goals 1–4 at least three times; about a third are
+    held out and not looked at while tuning the prompt.
+  - The case data is git-ignored (`ai-service/evals/`): the repo is public and the cases are cookbook
+    pages. It calls Gemini only when run by hand.
 
 ### Main (`src/main/`)
 
@@ -254,8 +261,8 @@ Web recipes join this pipeline later. So that the later stage adds a call rather
   from the model treated as null, disabled tag dropped, other-kind tag reused),
   empty Gemini text fails the photo, empty OCR text skips Gemini,
   pipeline fails and removes files when cleaning fails.
-- Fixtures for review: the six OCR texts we have (three recorded, three pasted by the user on
-  2026-12-17). The review script is run by hand on them and on the user's larger set.
+- Eval cases: the user's hand-cleaned set (above), built from copies of their photos, including the
+  three pasted on 2026-12-17. The eval run is by hand only.
 
 ## Left to the builder
 
