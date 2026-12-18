@@ -15,6 +15,7 @@ import {
   sentToRenderer
 } from '../../__tests__/electronMock'
 import { FakeIncoming, FakeRequest } from '../../__tests__/fakeNet'
+import { cleanRecipe } from '../../ai/clean'
 import { closeDb, getDb } from '../../db/connection'
 import { runOcr } from '../../ocr/client'
 import { vaultManager } from '../../vault/manager'
@@ -22,6 +23,7 @@ import { registerRecipeHandlers } from '../recipes'
 
 vi.mock('electron', async () => (await import('../../__tests__/electronMock')).electronModule)
 vi.mock('../../ocr/client', () => ({ runOcr: vi.fn() }))
+vi.mock('../../ai/clean', () => ({ cleanRecipe: vi.fn(), findSynonyms: vi.fn() }))
 
 let root: string
 let vaultPath: string
@@ -104,6 +106,9 @@ describe('recipe handlers', () => {
 
   beforeEach(() => {
     vi.mocked(runOcr).mockReset()
+    vi.mocked(cleanRecipe)
+      .mockReset()
+      .mockImplementation(async ({ text }) => ({ title: text, text, products: [] }))
     getDb().prepare('DELETE FROM recipes').run()
     insertRecipe('older', 1000)
     insertRecipe('newer', 2000)
