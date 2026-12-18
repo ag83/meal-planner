@@ -4,15 +4,15 @@ Guidance for future Claude Code sessions working in this repo. Read `docs/SPECS.
 
 ## What this is
 
-**Meal Planner** — a local-first Electron + React + Tailwind desktop app. Users add recipes as photos (OCR'd in the app) or by web page URL (fetched and extracted in main); both are **auto-tagged** from a curated Russian-first dictionary and found by tag-based search via a multi-select combobox.
+**Meal Planner** — a local-first Electron + React + Tailwind desktop app. Users add recipes as photos (OCR'd in the app) or by web page URL (fetched and extracted in main); web recipes are **auto-tagged** from a curated Russian-first dictionary, photo recipes get the products Gemini finds as tags, and both are found by tag-based search via a multi-select combobox.
 
-No server, no accounts, no telemetry; photo OCR runs in a local Python service (`ai-service/`) that Electron starts and stops with the app; the app itself goes online only to fetch the page and dish image of a URL the user adds. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
+No server, no accounts, no telemetry; photo OCR runs in a local Python service (`ai-service/`) that Electron starts and stops with the app, and that sends each photo's OCR text (never the image) to Gemini to clean it; the app itself goes online only to fetch the page and dish image of a URL the user adds. Everything lives in the vault folder the user picks on first run. **Russian-first**: OCR is Cyrillic-only (PaddleOCR `eslav` recognizer — see pitfalls), tag library and matching are morphology-aware (Snowball Russian stemmer).
 
 ## Boundaries
 
 The renderer never touches `fs`, `path`, sqlite, or `child_process`. All side effects go through IPC.
 
-The AI service (`ai-service/`, Python) owns no data: it is given a vault picture path by main, reads it, and returns text. Main keeps the database and builds every vault path. `src/main/ai/service.ts` owns its process (per-launch token, `127.0.0.1` only, exits when main closes its stdin); see [`ai-service/README.md`](ai-service/README.md) for setup.
+The AI service (`ai-service/`, Python) owns no data: it is given a vault picture path by main and returns its text, and cleans that text (Gemini) when main sends it back. Main keeps the database and builds every vault path. `src/main/ai/service.ts` owns its process (per-launch token, `127.0.0.1` only, exits when main closes its stdin); see [`ai-service/README.md`](ai-service/README.md) for setup.
 
 ## Conventions
 
@@ -66,7 +66,7 @@ BREAKING CHANGE: schemaVersion 1 → 2; older builds refuse the vault.
 Tabs are **Search** (default) · **Add** · **Settings** (`routes/layout.tsx`); `/first-run` has none.
 
 1. Recipes are added from the Add tab only (drag-and-drop was removed on purpose). "Add files" / "Add folder" → `recipes.pickFiles()` / `recipes.pickFolder()` (recursive) → `recipes.ingest(paths)`. "Add from URL" → `recipes.addFromUrl(url)`.
-2. Photo path (`ingest/pipeline.ts`): hash → dedupe on `sha256` → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/client.ts` → `ai/service.ts` → `POST /ocr` in `ai-service/`: PaddleOCR layout pipeline → rows → `assemble.py` de-hyphenates and repairs; if OCR fails the photo fails and its files are removed) → title (`ocr/title.ts`) → **`tags/matcher.ts` extracts tag IDs** → INSERT `recipes` (`type='ocr'`) + `recipe_tags`.
+2. Photo path (`ingest/pipeline.ts`): hash → dedupe on `sha256` → copy to `pictures/` → thumb to `thumbs/` → OCR (`ocr/client.ts` → `ai/service.ts` → `POST /ocr` in `ai-service/`: PaddleOCR layout pipeline → rows → `assemble.py` de-hyphenates and repairs; if OCR fails the photo fails and its files are removed) → **Gemini cleaning** (`ai/clean.ts` → `POST /clean`: cleaned Markdown text, title, products; if it fails the photo fails and its files are removed) → **`tags/resolve.ts` turns the products into tag IDs** (label, stem set, one `/synonyms` call for the rest, new tags as `source='user'`) → INSERT `recipes` (`type='ocr'`) + `recipe_tags`. Photos get no dish-type or cuisine tags yet.
 3. Web path (`web/save.ts`): `web/fetch.ts` (through `web/electronFetcher.ts`) → `web/extract.ts` (JSON-LD → microdata → Readability) → one dish image saved into the vault (failure is non-fatal) → the same `extractTags` → INSERT `recipes` (`type='web'`) + `recipe_tags`.
 4. Both paths emit `ingest:progress`, keyed by `source` (file path or URL). `useIngestStore` subscribes on the first add and stays subscribed, runs photo batches one at a time, and reloads `useRecipesStore` after each add.
 5. Search: user types in the `TagCombobox` → IPC `tags.suggest(prefix)` returns canonical tags (label only, never aliases) → user picks tags → `useTagFilterStore` holds selected IDs → IPC `recipes.filterByTags(ids, mode)` returns the matching recipes. **AND is the default** mode; OR is a toggle.
@@ -97,7 +97,7 @@ There are two version numbers, and **schema 7 = `user_version` 1**:
 - `recipes` — one row per recipe, `type` ∈ `ocr | web`.
   - Unique: `sha256` (photos) and `source_url` (web, normalised). `CHECK`s require `source_url` for `web`, and `sha256` + `ext` for `ocr`.
   - `ext` is NULL for a web recipe without an image (`width`/`height`/`bytes` are then 0): `recipe-thumb://full/<id>` answers 404, `reconcile` skips the row, the card shows the title.
-  - `title` (photo: first meaningful OCR line, else the file name; web: from the page, may be NULL) and `text` (machine text: OCR output, or the recipe taken from the page) are what tagging reads.
+  - `title` (photo: Gemini's, else the file name; web: from the page, may be NULL) and `text` (machine text: the Gemini-cleaned Markdown of a photo, or the recipe taken from the page) are what tagging reads.
   - `ingredients` / `steps` — JSON `string[]`, filled only from a page's structured data; either may be NULL. A web recipe has `text` with or without them.
 - `tags` — canonical concepts. `label` is the UI text. `kind` ∈ `ingredient | dish_type | cuisine | user`. `source` ∈ `builtin | user`. Built-in rows are flagged `disabled`, never deleted.
 - `tag_aliases` — every recognized form (already stemmed) that resolves to a tag. `is_primary=1` for the one that matches the canonical label. Multi-word aliases stored as space-joined stems. `match_mode` ∈ `stem | exact`; `exact` rows are matched against the raw normalized surface (no stemming) and exist for words the stemmer collapses onto a homonym.
@@ -138,6 +138,7 @@ Seed re-application on upgrade is **strictly additive**: insert missing built-in
 
 - **Unit, Python and e2e tests must be green before a PR is created.** `python -m uv run --directory ai-service pytest`, `npm test -- --run` and `npm run test:e2e` run in the husky `pre-push` hook and block the push on any failure; run them yourself before opening a PR. Never bypass with `--no-verify`.
 - **The Python service needs its venv and models** (`ai-service/README.md`) for pytest, e2e and photo adding in dev. Installed builds do not bundle it yet, so they report "AI service unavailable" for photos.
+- **No test calls Gemini.** Python tests use fakes, and e2e starts the app with `MEAL_AI_CLEANER=fake`. `npm run eval:dump` and `npm run eval:clean` (hand-cleaned eval cases, git-ignored) call it, by hand only.
 - **E2E tests** live in `e2e/` and use Playwright's Electron API (`_electron.launch`) against the built app (`npm run test:e2e` builds first). Point them at a temp vault and temp `userData`, never the real one. Keep the suite to a few smoke flows.
 - **Never try the app out on a real vault or the real `userData`:** opening a vault older than schema 7 deletes its database and the photos that database records.
 - No test touches the real network: web extraction runs on saved fixtures, the e2e URL flow on a local HTTP server.
