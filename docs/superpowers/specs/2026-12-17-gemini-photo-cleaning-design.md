@@ -24,8 +24,8 @@ the results before reaching for anything bigger.
      or digits read as letters (`1о` → `10`, `8о` → `80`, `2О` → `20`, `180r` → `180 г`, `/2` → `½`);
    - lower stray capitals (`КИНЗЫ`, `ВЛИТЬ 100-1 50 мл ВОДЫ` → `влить 100–150 мл воды`);
    - drop OCR debris (a stray `я` after `картофеля`);
-   - one bullet format: each ingredient on its own line starting with `• `; the servings line
-     (`На 2–4 порции`, `На 4 порции:`) on its own line before the list;
+   - write the text in the Markdown subset below (Output format): each ingredient on its own `- `
+     line; the servings line (`На 2–4 порции`, `На 4 порции:`) on its own line before the list;
    - each numbered step its own paragraph, numbered `1.`, `2.`; circled or glued numbers (`③`,
      `2Куриное`) normalised; a lost first number restored when the rest are numbered;
    - put blocks in reading order, using the OCR block layout (label and bounding box per block);
@@ -45,6 +45,43 @@ the results before reaching for anything bigger.
    text is not saved.
 6. **New products become tags right away, after a synonym check** (below).
 7. **Rate limits are waited out**, never failed on, as long as waiting is reasonable (below).
+
+## Output format (decided 2026-12-18)
+
+The cleaned `text` is a small Markdown subset, chosen so it reads well as plain text too:
+
+```
+На 2–4 порции
+
+## Ингредиенты
+- 2 томата
+- 300 г морепродуктов
+
+## Для соуса
+- 1 ст. л. сливочного масла
+
+## Приготовление
+1. Томаты нарезать…
+
+2. Затем, обжарив до золотистого цвета, …
+```
+
+- **Allowed:** `## ` section headings, `- ` ingredient lines, `N. ` numbered steps, plain paragraphs, and
+  a blank line between paragraphs. Nothing else.
+- **Headings:** `## Ингредиенты` and `## Приготовление` are always written when the recipe has that
+  part, even if the page has no such heading. Sub-parts the page names (`Для соуса`, `Для теста`) become
+  their own `## ` headings, worded as on the page. The servings line comes before the first heading.
+- **Not allowed:** bold, italics, links, images, tables, code, block quotes, HTML, and `#` or `###`
+  headings. The prompt forbids them. The service removes their markers after the call (`**`, `__`, a
+  leading `>`, `#`/`###` turned into `## `, HTML tags removed) instead of failing the photo.
+- **Why Markdown:** headings mark where the ingredients and steps start, so semantic search can later
+  split a recipe on them, evals can score ingredients and steps separately, and the future web AI pipeline
+  can produce the same format.
+- **Display:** unchanged for now. The recipe view shows `text` as plain pre-wrapped text, where this subset
+  reads fine. A Markdown renderer is a later change and a new dependency, which needs the user's approval.
+- **Storage:** the `recipes.text` column, no schema change. Web recipes keep plain text until their own
+  AI stage. Tag matching skips the Markdown symbols as punctuation.
+- The hand-cleaned eval texts are written in this same format.
 
 ## Non-goals
 
