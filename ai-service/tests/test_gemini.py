@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+import httpx2
 from google.genai.errors import ClientError, ServerError
 from pydantic import BaseModel
 
@@ -43,6 +44,12 @@ def test_maps_server_error_to_unavailable() -> None:
     mapped = error_from(ServerError(503, body(503, "UNAVAILABLE", [])))
 
     assert isinstance(mapped, GeminiUnavailable)
+
+
+@pytest.mark.parametrize("raised", [httpx2.ConnectError("down"), httpx2.ReadTimeout("slow")])
+def test_maps_the_sdk_transport_errors_to_unavailable(raised: Exception) -> None:
+    # The SDK's default HTTP backend is httpx2, whose errors are not httpx's.
+    assert isinstance(error_from(raised), GeminiUnavailable)
 
 
 def test_maps_other_client_error_to_gemini_error() -> None:

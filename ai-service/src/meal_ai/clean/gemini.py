@@ -4,6 +4,7 @@ import re
 from typing import Any, Protocol
 
 import httpx
+import httpx2
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel
@@ -58,7 +59,8 @@ def error_from(exc: Exception) -> Exception:
         return GeminiError(exc.message or str(exc))
     if isinstance(exc, errors.ServerError):
         return GeminiUnavailable(exc.message or str(exc))
-    if isinstance(exc, httpx.TransportError):
+    # The SDK's default HTTP backend is httpx2, whose errors are not httpx's.
+    if isinstance(exc, (httpx.TransportError, httpx2.TransportError)):
         return GeminiUnavailable(str(exc))
     return GeminiError(str(exc))
 

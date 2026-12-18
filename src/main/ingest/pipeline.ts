@@ -6,7 +6,6 @@ import type { IngestProgress } from '../../shared/types'
 import { cleanRecipe, findSynonyms } from '../ai/clean'
 import { isUniqueViolation } from '../db/errors'
 import { type OcrResult, runOcr } from '../ocr/client'
-import { titleFromOcr } from '../ocr/title'
 import { removeFiles } from '../services/files'
 import { hashFile } from '../services/hasher'
 import { generateId } from '../services/id'
@@ -100,7 +99,8 @@ export const ingestFile = async (
     return
   }
 
-  let title = titleFromOcr('', path.basename(srcPath))
+  const fileTitle = path.parse(srcPath).name
+  let title = fileTitle
   let text = ''
   let plan: ProductPlan = { tagIds: [], aliases: [], create: [] }
   if (ocr.text.trim() !== '') {
@@ -113,7 +113,7 @@ export const ingestFile = async (
       })
       if (cleaned.text.trim() === '') throw new Error('Cleaning returned no recipe text')
       plan = await resolveProducts(db, cleaned.products, findSynonyms)
-      title = titleFromOcr(cleaned.title, path.basename(srcPath))
+      title = cleaned.title.trim() || fileTitle
       text = cleaned.text
     } catch (err) {
       await failPhoto(err)

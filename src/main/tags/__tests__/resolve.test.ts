@@ -28,7 +28,15 @@ const SEED: SeedEntry[] = [
   { slug: 'chicken', label: 'Курица', kind: 'ingredient', aliases: ['куриное филе'] },
   { slug: 'currant', label: 'Чёрная смородина', kind: 'ingredient', aliases: [] },
   { slug: 'cherry', label: 'Черри', kind: 'ingredient', aliases: ['помидоры черри'] },
-  { slug: 'soup', label: 'Суп', kind: 'dish_type', aliases: [] }
+  { slug: 'soup', label: 'Суп', kind: 'dish_type', aliases: ['бульон'] },
+  { slug: 'liver', label: 'Печень', kind: 'ingredient', aliases: ['печень куриная'] },
+  {
+    slug: 'dessert',
+    label: 'Десерт',
+    kind: 'dish_type',
+    aliases: ['сладкое'],
+    exact_aliases: ['печенье']
+  }
 ]
 
 let db: Database.Database
@@ -66,6 +74,7 @@ describe('ingredientTagLabels', () => {
 
     expect(ingredientTagLabels(db)).toEqual([
       'Болгарский перец',
+      'Печень',
       'Помидор',
       'Черри',
       'Чёрная смородина'
@@ -129,6 +138,26 @@ describe('resolveProducts', () => {
     expect(plan.create).toEqual([])
   })
 
+  it('never tags a dish type through a stem alias such as бульон', async () => {
+    const plan = await resolveProducts(db, [product('Бульон')], noSynonyms())
+
+    expect(plan.tagIds).toEqual([])
+    expect(plan.create).toEqual(['Бульон'])
+  })
+
+  it('does not tag печенье as печень, which stem alike', async () => {
+    const plan = await resolveProducts(db, [product('Печенье', 'Печень')], noSynonyms())
+
+    expect(plan.tagIds).toEqual([])
+    expect(plan.create).toEqual(['Печенье'])
+  })
+
+  it('still tags печень as печень', async () => {
+    const plan = await resolveProducts(db, [product('печень')], noSynonyms())
+
+    expect(plan.tagIds).toEqual([idOf('liver')])
+  })
+
   it('asks for synonyms only for leftovers, in one call', async () => {
     const find = noSynonyms()
 
@@ -137,7 +166,7 @@ describe('resolveProducts', () => {
     expect(find).toHaveBeenCalledTimes(1)
     expect(find).toHaveBeenCalledWith(
       ['Тыква', 'Кабачок'],
-      ['Болгарский перец', 'Курица', 'Помидор', 'Черри', 'Чёрная смородина']
+      ['Болгарский перец', 'Курица', 'Печень', 'Помидор', 'Черри', 'Чёрная смородина']
     )
   })
 

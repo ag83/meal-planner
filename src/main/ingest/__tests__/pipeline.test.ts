@@ -171,6 +171,17 @@ describe('ingestFile', () => {
     expect(recipeRows()[0]).toMatchObject({ title: 'суп' })
   })
 
+  it.each(['5 минут — шоколадный кекс', '100% ржаной хлеб'])(
+    'keeps a cleaned title that starts with a number: %s',
+    async (title) => {
+      vi.mocked(cleanRecipe).mockResolvedValue({ ...CLEANED, title })
+
+      await ingest(source)
+
+      expect(recipeRows()[0]).toMatchObject({ title })
+    }
+  )
+
   it('creates a tag for a new product', async () => {
     vi.mocked(cleanRecipe).mockResolvedValue({
       ...CLEANED,

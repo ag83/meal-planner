@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 import type { CleanProduct } from '../ai/clean'
-import { normalizeSurface, normalizeTokens } from './normalize'
+import { normalizeTokens } from './normalize'
 import { toSlug } from './slug'
 
 export type FindSynonyms = (
@@ -30,6 +30,11 @@ export const ingredientTagLabels = (db: Database.Database): string[] =>
     .all()
     .map((row) => row.label)
 
+// Labels are compared as written (case and ё aside), never by stems: печень (liver) and
+// печенье (cookie) stem alike.
+const labelKey = (label: string): string =>
+  label.normalize('NFC').toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean).join(' ')
+
 const stemSetKey = (tokens: string[]): string => [...tokens].sort().join(' ')
 
 const upperFirst = (label: string): string => label.charAt(0).toUpperCase() + label.slice(1)
@@ -55,20 +60,26 @@ export const resolveProducts = async (
   const tagById = new Map(tags.map((t) => [t.id, t]))
 
   const byLabel = new Map<string, TagInfo>()
-  for (const tag of tags) setPreferringEnabled(byLabel, normalizeSurface(tag.label), tag)
+  for (const tag of tags) setPreferringEnabled(byLabel, labelKey(tag.label), tag)
 
-  // Exact-mode aliases are raw forms that stemming would collapse onto a homonym, so they
-  // cannot be compared by stems.
+  // Only ingredient tags: a dish-type alias such as бульон (Суп) must not tag a product, as
+  // photo recipes get no dish-type or cuisine tags. Exact-mode aliases are raw forms that
+  // stemming would collapse onto a homonym, so they cannot be compared by stems; the single
+  // words among them (печенье) also mark products that must skip the stem step.
   const byStems = new Map<string, TagInfo>()
+  const homonymForms = new Set<string>()
   const aliasRows = db
     .prepare<
       [],
-      { tag_id: number; lemma: string }
-    >("SELECT tag_id, lemma FROM tag_aliases WHERE disabled=0 AND match_mode='stem'")
+      { tag_id: number; lemma: string; match_mode: string }
+    >('SELECT tag_id, lemma, match_mode FROM tag_aliases WHERE disabled=0')
     .all()
-  for (const { tag_id, lemma } of aliasRows) {
+  for (const { tag_id, lemma, match_mode } of aliasRows) {
+    if (match_mode === 'exact') homonymForms.add(labelKey(lemma))
     const tag = tagById.get(tag_id)
-    if (tag) setPreferringEnabled(byStems, stemSetKey(lemma.split(' ')), tag)
+    if (tag?.kind === 'ingredient' && match_mode === 'stem') {
+      setPreferringEnabled(byStems, stemSetKey(lemma.split(' ')), tag)
+    }
   }
 
   const ownedLemmas = new Set(
@@ -89,10 +100,12 @@ export const resolveProducts = async (
   for (const { name, tag: modelTag } of products) {
     const key = stemSetKey(normalizeTokens(name))
     if (!key) continue
+    // A name like печенье must reach neither a model-chosen tag nor a stem alias of печень.
+    const homonym = homonymForms.has(labelKey(name))
     const match =
-      (modelTag ? byLabel.get(normalizeSurface(modelTag)) : undefined) ??
-      byLabel.get(normalizeSurface(name)) ??
-      byStems.get(key)
+      (modelTag && !homonym ? byLabel.get(labelKey(modelTag)) : undefined) ??
+      byLabel.get(labelKey(name)) ??
+      (homonym ? undefined : byStems.get(key))
     if (match) attach(match)
     else if (!leftovers.has(key)) leftovers.set(key, name.trim())
   }
@@ -103,7 +116,7 @@ export const resolveProducts = async (
     const answers = await findSynonyms(names, ingredientTagLabels(db))
     for (const [key, name] of leftovers) {
       const answer = answers[name]
-      const target = answer ? byLabel.get(normalizeSurface(answer)) : undefined
+      const target = answer ? byLabel.get(labelKey(answer)) : undefined
       if (target && target.kind === 'ingredient' && !target.disabled) {
         attach(target)
         const lemma = normalizeTokens(name).join(' ')
