@@ -43,13 +43,19 @@ describe('preload', () => {
       ['tags', 'update', [1, {}], 'tags:update'],
       ['tags', 'addAlias', [1, 'a'], 'tags:addAlias'],
       ['tags', 'removeAlias', [1], 'tags:removeAlias'],
-      ['tags', 'delete', [1], 'tags:delete'],
-      ['tags', 'retagAll', [], 'tags:retagAll']
+      ['tags', 'delete', [1], 'tags:delete']
     ]
     for (const [group, method, args, channel] of cases) {
       api[group][method](...args)
       expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(channel, ...args)
     }
+  })
+
+  it('does not expose retagAll', async () => {
+    await load(true)
+    const api = electron.contextBridge.exposeInMainWorld.mock.calls[0][1] as Api
+
+    expect(api.tags).not.toHaveProperty('retagAll')
   })
 
   it('exposes no way to edit a recipe or re-run OCR', async () => {

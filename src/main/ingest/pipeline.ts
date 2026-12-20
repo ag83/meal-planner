@@ -3,15 +3,20 @@ import fs from 'fs/promises'
 import path from 'path'
 
 import type { IngestProgress } from '../../shared/types'
+import { cleanRecipe, findSynonyms } from '../ai/clean'
 import { isUniqueViolation } from '../db/errors'
-import { runOcr } from '../ocr/client'
-import { titleFromOcr } from '../ocr/title'
+import { type OcrResult, runOcr } from '../ocr/client'
 import { removeFiles } from '../services/files'
 import { hashFile } from '../services/hasher'
 import { generateId } from '../services/id'
 import { makeThumbnail } from '../services/thumbnailer'
-import { applyMachineTags, machineTagText } from '../tags/apply'
-import { extractTags } from '../tags/matcher'
+import { applyMachineTags } from '../tags/apply'
+import {
+  applyProductPlan,
+  ingredientTagLabels,
+  type ProductPlan,
+  resolveProducts
+} from '../tags/resolve'
 
 export type { IngestProgress }
 export type ProgressCallback = (p: IngestProgress) => void
@@ -74,26 +79,50 @@ export const ingestFile = async (
     return
   }
 
-  onProgress({ source: srcPath, status: 'ocr' })
-  let text: string
-  try {
-    text = (await runOcr(destPath)).text
-  } catch (err) {
-    // A recipe saved without the text it should have had could never be read again, so the
-    // photo fails instead and can be added again once OCR works.
+  // A recipe saved without the text it should have had could never be read again, so the
+  // photo fails instead and can be added again once OCR and cleaning work.
+  const failPhoto = async (err: unknown): Promise<void> => {
     await removeFiles([destPath, path.join(thumbsDir, `${id}.webp`)])
     onProgress({
       source: srcPath,
       status: 'error',
       error: err instanceof Error ? err.message : String(err)
     })
+  }
+
+  onProgress({ source: srcPath, status: 'ocr' })
+  let ocr: OcrResult
+  try {
+    ocr = await runOcr(destPath)
+  } catch (err) {
+    await failPhoto(err)
     return
+  }
+
+  const fileTitle = path.parse(srcPath).name
+  let title = fileTitle
+  let text = ''
+  let plan: ProductPlan = { tagIds: [], aliases: [], create: [] }
+  if (ocr.text.trim() !== '') {
+    onProgress({ source: srcPath, status: 'cleaning' })
+    try {
+      const cleaned = await cleanRecipe({
+        text: ocr.text,
+        blocks: ocr.blocks,
+        ingredientTags: ingredientTagLabels(db)
+      })
+      if (cleaned.text.trim() === '') throw new Error('Cleaning returned no recipe text')
+      plan = await resolveProducts(db, cleaned.products, findSynonyms)
+      title = cleaned.title.trim() || fileTitle
+      text = cleaned.text
+    } catch (err) {
+      await failPhoto(err)
+      return
+    }
   }
 
   onProgress({ source: srcPath, status: 'tagging' })
   try {
-    const title = titleFromOcr(text, path.basename(srcPath))
-    const matches = extractTags(db, machineTagText(title, text))
     const now = Date.now()
     db.transaction(() => {
       db.prepare(
@@ -102,7 +131,12 @@ export const ingestFile = async (
         VALUES (@id, 'ocr', @sha256, @ext, @width, @height, @bytes, @title, @text, @now, @now)
       `
       ).run({ id, sha256, ext, width, height, bytes, title, text, now })
-      applyMachineTags(db, id, matches)
+      const tagIds = applyProductPlan(db, plan)
+      applyMachineTags(
+        db,
+        id,
+        tagIds.map((tagId) => ({ tagId, confidence: 1 }))
+      )
     })()
   } catch (err) {
     await removeFiles([destPath, path.join(thumbsDir, `${id}.webp`)])

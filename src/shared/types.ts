@@ -22,6 +22,7 @@ export type IngestStatus =
   | 'copying'
   | 'thumbnail'
   | 'ocr'
+  | 'cleaning'
   | 'tagging'
   | 'fetching'
   | 'extracting'

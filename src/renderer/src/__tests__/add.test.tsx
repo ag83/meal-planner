@@ -137,6 +137,7 @@ describe('Add screen', () => {
     ['copying', 'Copying…'],
     ['thumbnail', 'Thumbnail…'],
     ['ocr', 'OCR…'],
+    ['cleaning', 'Cleaning…'],
     ['tagging', 'Tagging…'],
     ['fetching', 'Fetching…'],
     ['extracting', 'Reading…'],
